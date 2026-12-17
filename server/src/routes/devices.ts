@@ -12,12 +12,19 @@ const RegisterBody = z.object({
   name: z.string().trim().max(80).default(''),
   os: z.string().trim().max(80).default(''),
   appVersion: z.string().trim().max(40).default(''),
+  /** Usuário logado no sistema operacional (informativo, exibido no painel). */
+  osUser: z.string().trim().max(80).default(''),
 });
 const DeviceId = z.string().regex(/^[1-9][0-9]{8}$/, 'deviceId inválido');
 const ChallengeBody = z.object({ deviceId: DeviceId });
 const TokenBody = z.object({ challengeId: z.string().min(10).max(80), deviceId: DeviceId, signature: z.string().min(80).max(100) });
 const PatchBody = z
-  .object({ name: z.string().trim().max(80), appVersion: z.string().trim().max(40), os: z.string().trim().max(80) })
+  .object({
+    name: z.string().trim().max(80),
+    appVersion: z.string().trim().max(40),
+    os: z.string().trim().max(80),
+    osUser: z.string().trim().max(80),
+  })
   .partial();
 const Limit = (def: number, max: number) => z.object({ limit: z.coerce.number().int().min(1).max(max).default(def) });
 
@@ -56,17 +63,17 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
     }
     const fp = fingerprint(pub);
     const existing = await db.query<{ id: string }>(
-      'UPDATE devices SET name=$2, os=$3, app_version=$4 WHERE public_key=$1 RETURNING id',
-      [pub, body.name, body.os, body.appVersion],
+      'UPDATE devices SET name=$2, os=$3, app_version=$4, os_user=$5 WHERE public_key=$1 RETURNING id',
+      [pub, body.name, body.os, body.appVersion, body.osUser],
     );
     if (existing.rows[0]) return { deviceId: existing.rows[0].id, fingerprint: fp };
 
     for (let attempt = 0; attempt < 8; attempt++) {
       const id = newDeviceId();
       const r = await db.query<{ id: string }>(
-        `INSERT INTO devices (id, public_key, fingerprint, name, os, app_version) VALUES ($1,$2,$3,$4,$5,$6)
+        `INSERT INTO devices (id, public_key, fingerprint, name, os, app_version, os_user) VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT DO NOTHING RETURNING id`,
-        [id, pub, fp, body.name, body.os, body.appVersion],
+        [id, pub, fp, body.name, body.os, body.appVersion, body.osUser],
       );
       if (r.rows[0]) {
         await audit.write({ event: 'device_registered', actorDevice: id, ip: req.ip, detail: { name: body.name, os: body.os, fingerprint: fp } });
@@ -99,11 +106,11 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
     }
     const r = await db.query<{ public_key: Buffer }>('SELECT public_key FROM devices WHERE id=$1', [body.deviceId]);
     const pub = r.rows[0]?.public_key;
-    if (!pub || !verifyEd25519(pub, `nexo-auth-v1:${ch.nonce}:${body.deviceId}`, body.signature)) {
+    if (!pub || !verifyEd25519(pub, `breakdesk-auth-v1:${ch.nonce}:${body.deviceId}`, body.signature)) {
       await audit.write({ event: 'device_auth_failed', actorDevice: body.deviceId, ip: req.ip });
       throw new HttpError(401, 'INVALID_SIGNATURE', 'Assinatura inválida.');
     }
-    await db.query('UPDATE devices SET last_seen_at=now() WHERE id=$1', [body.deviceId]);
+    await db.query('UPDATE devices SET last_seen_at=now(), last_ip=$2 WHERE id=$1', [body.deviceId, req.ip]);
     await audit.write({ event: 'device_auth', actorDevice: body.deviceId, ip: req.ip });
     return tokens.issue('device', body.deviceId);
   });
@@ -112,8 +119,9 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
     const deviceId = await requireAuth(ctx, req, 'device');
     const body = PatchBody.parse(req.body ?? {});
     await db.query(
-      `UPDATE devices SET name=COALESCE($2,name), app_version=COALESCE($3,app_version), os=COALESCE($4,os) WHERE id=$1`,
-      [deviceId, body.name ?? null, body.appVersion ?? null, body.os ?? null],
+      `UPDATE devices SET name=COALESCE($2,name), app_version=COALESCE($3,app_version), os=COALESCE($4,os),
+              os_user=COALESCE($5,os_user) WHERE id=$1`,
+      [deviceId, body.name ?? null, body.appVersion ?? null, body.os ?? null, body.osUser ?? null],
     );
     return { ok: true };
   });

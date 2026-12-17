@@ -10,14 +10,64 @@ use std::path::{Path, PathBuf};
 
 use crate::protocol::{now_ms, Permissions, QualityPreset};
 
+/// How an incoming connection gets authorized on this computer.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ApprovalMode {
+    /// Only when the owner clicks "Aceitar".
+    Click,
+    /// Only with a valid password (no prompt on screen).
+    Password,
+    /// A valid password, or the owner's click (default).
+    #[default]
+    Both,
+}
+
+/// Which passwords are accepted.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PasswordUse {
+    Temporary,
+    Permanent,
+    #[default]
+    Both,
+}
+
+impl PasswordUse {
+    pub fn temporary(self) -> bool {
+        matches!(self, Self::Temporary | Self::Both)
+    }
+    pub fn permanent(self) -> bool {
+        matches!(self, Self::Permanent | Self::Both)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
-#[derive(Default)]
-pub struct UnattendedSettings {
-    pub enabled: bool,
+pub struct AccessSettings {
+    pub approval_mode: ApprovalMode,
+    pub password_use: PasswordUse,
+    /// Length of the temporary password (6–12).
+    pub temp_length: usize,
+    /// Renew the temporary password after each session that used it.
+    pub temp_rotate: bool,
     /// Read-only: derived from secrets.json.
-    pub has_password: bool,
+    pub has_permanent_password: bool,
+    /// If non-empty, only these device ids may authenticate with a password.
     pub allowed_device_ids: Vec<String>,
+}
+
+impl Default for AccessSettings {
+    fn default() -> Self {
+        Self {
+            approval_mode: ApprovalMode::Both,
+            password_use: PasswordUse::Both,
+            temp_length: crate::auth::TEMP_LEN_DEFAULT,
+            temp_rotate: true,
+            has_permanent_password: false,
+            allowed_device_ids: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -31,7 +81,7 @@ pub struct Settings {
     pub fps: u32,
     pub audio_enabled: bool,
     pub default_permissions: Permissions,
-    pub unattended: UnattendedSettings,
+    pub access: AccessSettings,
     pub receive_dir: String,
     pub auto_update: bool,
     /// deviceId → base64 public key pinned on first use (TOFU).
@@ -52,7 +102,7 @@ impl Default for Settings {
             fps: 30,
             audio_enabled: false,
             default_permissions: Permissions::default(),
-            unattended: UnattendedSettings::default(),
+            access: AccessSettings::default(),
             receive_dir: String::new(),
             auto_update: true,
             trusted_keys: BTreeMap::new(),
@@ -69,12 +119,17 @@ impl Settings {
         if !["system", "light", "dark"].contains(&self.theme.as_str()) {
             self.theme = "system".into();
         }
-        self.unattended
+        self.access.temp_length = self
+            .access
+            .temp_length
+            .clamp(crate::auth::TEMP_LEN_MIN, crate::auth::TEMP_LEN_MAX);
+        self.access
             .allowed_device_ids
             .retain(|id| id.len() == 9 && id.chars().all(|c| c.is_ascii_digit()));
+        self.access.allowed_device_ids.dedup();
     }
 
-    /// Effective receive directory (`receiveDir` or `~/Downloads/Nexo`).
+    /// Effective receive directory (`receiveDir` or `~/Downloads/BreakDesk`).
     pub fn receive_dir_path(&self) -> PathBuf {
         if !self.receive_dir.trim().is_empty() {
             return PathBuf::from(self.receive_dir.trim());
@@ -87,14 +142,15 @@ pub fn default_receive_dir() -> PathBuf {
     dirs::download_dir()
         .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
         .unwrap_or_else(std::env::temp_dir)
-        .join("Nexo")
+        .join("BreakDesk")
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Secrets {
-    /// Argon2id PHC string of the unattended-access password.
-    pub unattended_hash: Option<String>,
+    /// Argon2id PHC string of the permanent access password.
+    #[serde(alias = "unattendedHash")]
+    pub permanent_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -133,7 +189,7 @@ impl Store {
     pub fn load_settings(&self) -> Settings {
         let _g = self.lock.lock();
         let mut s: Settings = read_json(&self.dir.join("settings.json")).unwrap_or_default();
-        s.unattended.has_password = self.load_secrets_unlocked().unattended_hash.is_some();
+        s.access.has_permanent_password = self.load_secrets_unlocked().permanent_hash.is_some();
         s.sanitize();
         s
     }
@@ -142,7 +198,7 @@ impl Store {
         let _g = self.lock.lock();
         let mut s = s.clone();
         s.sanitize();
-        s.unattended.has_password = self.load_secrets_unlocked().unattended_hash.is_some();
+        s.access.has_permanent_password = self.load_secrets_unlocked().permanent_hash.is_some();
         write_json_atomic(&self.dir.join("settings.json"), &s)?;
         Ok(s)
     }
@@ -248,14 +304,18 @@ mod tests {
             "fps",
             "audioEnabled",
             "defaultPermissions",
-            "unattended",
+            "access",
             "receiveDir",
             "autoUpdate",
             "trustedKeys",
         ] {
             assert!(v.get(k).is_some(), "missing {k}");
         }
-        assert_eq!(v["unattended"]["allowedDeviceIds"], serde_json::json!([]));
+        assert_eq!(v["access"]["allowedDeviceIds"], serde_json::json!([]));
+        assert_eq!(v["access"]["approvalMode"], "both");
+        assert_eq!(v["access"]["passwordUse"], "both");
+        assert_eq!(v["access"]["tempLength"], 8);
+        assert_eq!(v["access"]["tempRotate"], true);
         assert_eq!(v["quality"], "auto");
     }
 
@@ -264,22 +324,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let st = Store::new(dir.path()).unwrap();
         let mut s = st.load_settings();
-        assert!(!s.unattended.has_password);
-        s.unattended.has_password = true; // UI cannot fake it
-        s.unattended.allowed_device_ids = vec!["123456789".into(), "bad".into()];
+        assert!(!s.access.has_permanent_password);
+        s.access.has_permanent_password = true; // UI cannot fake it
+        s.access.allowed_device_ids = vec!["123456789".into(), "bad".into()];
+        s.access.temp_length = 99;
         s.extra.insert("futureKey".into(), serde_json::json!(1));
         let saved = st.save_settings(&s).unwrap();
-        assert!(!saved.unattended.has_password);
+        assert!(!saved.access.has_permanent_password);
+        assert_eq!(saved.access.temp_length, crate::auth::TEMP_LEN_MAX);
         assert_eq!(
-            saved.unattended.allowed_device_ids,
+            saved.access.allowed_device_ids,
             vec!["123456789".to_string()]
         );
         st.save_secrets(&Secrets {
-            unattended_hash: Some("$argon2id$x".into()),
+            permanent_hash: Some("$argon2id$x".into()),
         })
         .unwrap();
         let s2 = st.load_settings();
-        assert!(s2.unattended.has_password);
+        assert!(s2.access.has_permanent_password);
+        // secrets written by older builds are still read
+        std::fs::write(
+            dir.path().join("secrets.json"),
+            r#"{"unattendedHash":"$argon2id$y"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            st.load_secrets().permanent_hash.as_deref(),
+            Some("$argon2id$y")
+        );
         assert_eq!(s2.extra.get("futureKey"), Some(&serde_json::json!(1)));
     }
 

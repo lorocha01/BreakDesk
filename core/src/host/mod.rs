@@ -39,7 +39,7 @@ use webrtc::rtp_transceiver::RTCPFeedback;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
 use webrtc::track::track_local::TrackLocal;
 
-use crate::auth::{AuthGuard, AuthOutcome};
+use crate::auth::{AccessKeys, AuthGuard, AuthOutcome, PasswordKind};
 use crate::input::{InputCmd, InputHandle};
 use crate::protocol::{
     now_ms, random_id, ControlIn, ControlOut, IceCandidate, IceServer, Permissions, QualityPreset,
@@ -52,6 +52,9 @@ use stream::{EncodedSample, StreamEvent, StreamShared};
 pub const H264_FMTP: &str =
     "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f";
 const RECONNECT_GIVE_UP: Duration = Duration::from_secs(60);
+
+/// How long a `password` session may wait for a password (or the owner's click).
+pub const AUTH_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -107,7 +110,8 @@ pub trait HostEvents: Send + Sync + 'static {
     fn on_state(&self, session_id: &str, state: HostState, detail: Option<String>);
     fn on_chat(&self, session_id: &str, msg: ChatMessage);
     fn on_transfer(&self, session_id: &str, ev: TransferEvent);
-    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str);
+    /// `method`: `"temporary"`, `"permanent"` (password kinds) or `"click"` when `ok`.
+    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str, method: Option<&str>);
     /// The engine ended the session by itself (auth lockout, connection lost, …).
     fn on_ended(&self, session_id: &str, reason: &str);
 }
@@ -121,9 +125,11 @@ pub struct HostConfig {
     pub viewer_name: String,
     pub host_name: String,
     pub os: String,
-    /// Argon2id hash of the unattended password (required for `unattended`).
-    pub unattended_hash: Option<String>,
-    /// If non-empty, only these viewer ids may use unattended access.
+    /// Passwords accepted in `password` mode (read live, so a renewal applies at once).
+    pub access: Arc<AccessKeys>,
+    /// In `password` mode, the owner may also approve on screen (`approve`).
+    pub allow_click: bool,
+    /// If non-empty, only these viewer ids may authenticate with a password.
     pub allowed_device_ids: Vec<String>,
     pub auth_guard: Arc<AuthGuard>,
     pub receive_dir: PathBuf,
@@ -147,6 +153,8 @@ pub(crate) struct Inner {
     events: Arc<dyn HostEvents>,
     permissions: Mutex<Permissions>,
     authorized: AtomicBool,
+    /// Authorized by the owner on screen: survives a peer re-creation (viewer reload).
+    approved_by_click: AtomicBool,
     closed: AtomicBool,
     generation: AtomicU64,
     pc: tokio::sync::Mutex<Option<PcState>>,
@@ -197,6 +205,7 @@ impl HostSession {
             cfg,
             events,
             authorized: AtomicBool::new(authorized),
+            approved_by_click: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             pc: tokio::sync::Mutex::new(None),
@@ -285,6 +294,17 @@ impl HostSession {
                 }
             }
         });
+        if inner.cfg.mode == SessionMode::Password {
+            // Nobody proved a password nor approved on screen: give up.
+            let me = inner.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(AUTH_TIMEOUT).await;
+                if !me.is_closed() && !me.is_authorized() {
+                    me.audit("auth_timeout", json!({}));
+                    me.end_internal("auth_timeout").await;
+                }
+            });
+        }
         inner
             .events
             .on_state(&inner.cfg.session_id, HostState::Connecting, None);
@@ -364,6 +384,42 @@ impl HostSession {
         }
     }
 
+    /// The owner approved the connection on screen (password mode with `allow_click`).
+    pub async fn approve(&self, permissions: Permissions) -> Result<()> {
+        let inner = &self.inner;
+        if inner.is_closed() {
+            return Err(anyhow!("session closed"));
+        }
+        if inner.cfg.mode != SessionMode::Password || !inner.cfg.allow_click {
+            return Err(anyhow!("aprovação na tela não permitida nesta sessão"));
+        }
+        if inner.is_authorized() {
+            return Ok(());
+        }
+        *inner.permissions.lock() = permissions;
+        inner.approved_by_click.store(true, Ordering::SeqCst);
+        inner.authorized.store(true, Ordering::SeqCst);
+        inner.audit("approved_on_screen", json!({ "permissions": permissions }));
+        inner.events.on_auth(
+            &inner.cfg.session_id,
+            true,
+            &inner.cfg.viewer_id,
+            Some("click"),
+        );
+        if inner.control.lock().is_some() {
+            inner
+                .send_ctl(&ControlOut::AuthResult {
+                    ok: true,
+                    reason: None,
+                    attempts_left: None,
+                    method: Some("click".into()),
+                })
+                .await;
+            inner.on_authorized().await;
+        }
+        Ok(())
+    }
+
     /// Ends the session at the request of the local user/UI (no `on_ended` callback).
     pub async fn stop(&self, reason: &str) {
         self.inner.shutdown(reason).await;
@@ -377,6 +433,17 @@ impl Inner {
 
     fn is_authorized(&self) -> bool {
         self.authorized.load(Ordering::SeqCst)
+    }
+
+    fn auth_methods(&self) -> Vec<String> {
+        let mut m = Vec::new();
+        if !self.cfg.access.credentials().is_empty() {
+            m.push("password".to_string());
+        }
+        if self.cfg.allow_click {
+            m.push("click".to_string());
+        }
+        m
     }
 
     fn audit(&self, event: &str, detail: serde_json::Value) {
@@ -447,11 +514,13 @@ impl Inner {
 
     async fn create_pc(self: Arc<Self>) -> Result<()> {
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        // Tear down a previous peer (viewer reloaded): unattended viewers must re-authenticate.
+        // Tear down a previous peer (viewer reloaded): password viewers must re-authenticate.
         if let Some(old) = self.pc.lock().await.take() {
             let _ = old.pc.close().await;
             *self.control.lock() = None;
-            if self.cfg.mode == SessionMode::Unattended {
+            if self.cfg.mode == SessionMode::Password
+                && !self.approved_by_click.load(Ordering::SeqCst)
+            {
                 self.authorized.store(false, Ordering::SeqCst);
             }
             self.stream.active.store(false, Ordering::SeqCst);
@@ -490,7 +559,7 @@ impl Inner {
         let track = Arc::new(TrackLocalStaticSample::new(
             h264_capability(),
             "video".into(),
-            "nexo-screen".into(),
+            "breakdesk-screen".into(),
         ));
         let sender = pc
             .add_track(track.clone() as Arc<dyn TrackLocal + Send + Sync>)
@@ -721,7 +790,10 @@ impl Inner {
                 if me.is_authorized() {
                     me.on_authorized().await;
                 } else {
-                    me.send_ctl(&ControlOut::AuthRequired).await;
+                    me.send_ctl(&ControlOut::AuthRequired {
+                        methods: me.auth_methods(),
+                    })
+                    .await;
                     me.state(HostState::AwaitingAuth, None);
                 }
             })
@@ -862,78 +934,83 @@ impl Inner {
     }
 
     async fn handle_auth(self: &Arc<Self>, password: String) {
+        let fail = |reason: &str, attempts_left: Option<u32>| ControlOut::AuthResult {
+            ok: false,
+            reason: Some(reason.into()),
+            attempts_left,
+            method: None,
+        };
         if self.is_authorized() {
             return self
                 .send_ctl(&ControlOut::AuthResult {
                     ok: true,
                     reason: None,
                     attempts_left: None,
+                    method: None,
                 })
                 .await;
         }
+        let sid = self.cfg.session_id.clone();
         let viewer = self.cfg.viewer_id.clone();
+        if self.cfg.mode != SessionMode::Password {
+            return;
+        }
         if !self.cfg.allowed_device_ids.is_empty() && !self.cfg.allowed_device_ids.contains(&viewer)
         {
-            self.send_ctl(&ControlOut::AuthResult {
-                ok: false,
-                reason: Some("not_allowed".into()),
-                attempts_left: None,
-            })
-            .await;
+            self.send_ctl(&fail("not_allowed", None)).await;
             self.audit("auth_refused", json!({"reason": "not_allowed"}));
-            self.events.on_auth(&self.cfg.session_id, false, &viewer);
-            return self.end_internal("not_allowed").await;
+            self.events.on_auth(&sid, false, &viewer, None);
+            if !self.cfg.allow_click {
+                self.end_internal("not_allowed").await;
+            }
+            return;
         }
         let guard = self.cfg.auth_guard.clone();
-        let hash = self.cfg.unattended_hash.clone();
+        let creds = self.cfg.access.credentials();
         let v2 = viewer.clone();
-        let outcome =
-            tokio::task::spawn_blocking(move || guard.check(&v2, hash.as_deref(), &password))
-                .await
-                .unwrap_or(AuthOutcome::NotConfigured);
+        let outcome = tokio::task::spawn_blocking(move || guard.check(&v2, &creds, &password))
+            .await
+            .unwrap_or(AuthOutcome::NotConfigured);
+        // The owner may have approved on screen while Argon2 was running.
+        if self.is_authorized() {
+            return;
+        }
         match outcome {
-            AuthOutcome::Ok => {
+            AuthOutcome::Ok { kind } => {
+                let method = match kind {
+                    PasswordKind::Temporary => "temporary",
+                    PasswordKind::Permanent => "permanent",
+                };
                 self.authorized.store(true, Ordering::SeqCst);
                 self.send_ctl(&ControlOut::AuthResult {
                     ok: true,
                     reason: None,
                     attempts_left: None,
+                    method: Some("password".into()),
                 })
                 .await;
-                self.audit("auth_ok", json!({}));
-                self.events.on_auth(&self.cfg.session_id, true, &viewer);
+                self.audit("auth_ok", json!({ "method": method }));
+                self.events.on_auth(&sid, true, &viewer, Some(method));
                 self.on_authorized().await;
             }
             AuthOutcome::Denied { attempts_left } => {
-                self.send_ctl(&ControlOut::AuthResult {
-                    ok: false,
-                    reason: Some("bad_password".into()),
-                    attempts_left: Some(attempts_left),
-                })
-                .await;
+                self.send_ctl(&fail("bad_password", Some(attempts_left)))
+                    .await;
                 self.audit("auth_failed", json!({"attemptsLeft": attempts_left}));
-                self.events.on_auth(&self.cfg.session_id, false, &viewer);
+                self.events.on_auth(&sid, false, &viewer, None);
             }
             AuthOutcome::Blocked { remaining } => {
-                self.send_ctl(&ControlOut::AuthResult {
-                    ok: false,
-                    reason: Some("blocked".into()),
-                    attempts_left: Some(0),
-                })
-                .await;
+                self.send_ctl(&fail("blocked", Some(0))).await;
                 self.audit("auth_blocked", json!({"remainingSec": remaining.as_secs()}));
-                self.events.on_auth(&self.cfg.session_id, false, &viewer);
+                self.events.on_auth(&sid, false, &viewer, None);
                 self.end_internal("auth_blocked").await;
             }
             AuthOutcome::NotConfigured => {
-                self.send_ctl(&ControlOut::AuthResult {
-                    ok: false,
-                    reason: Some("not_configured".into()),
-                    attempts_left: None,
-                })
-                .await;
-                self.events.on_auth(&self.cfg.session_id, false, &viewer);
-                self.end_internal("unattended_not_configured").await;
+                self.send_ctl(&fail("not_configured", None)).await;
+                self.events.on_auth(&sid, false, &viewer, None);
+                if !self.cfg.allow_click {
+                    self.end_internal("password_not_configured").await;
+                }
             }
         }
     }

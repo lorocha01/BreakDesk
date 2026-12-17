@@ -1,9 +1,9 @@
-//! nexo-hostd — headless unattended host agent.
+//! breakdesk-hostd — headless unattended host agent.
 //!
-//! Registers this machine with a Nexo server, keeps a signaling connection open and accepts
-//! **only unattended** requests, which must then authenticate end-to-end with the configured
-//! password over the encrypted data channel. Attended requests are rejected (`not_allowed`),
-//! because nobody is in front of the screen to approve them.
+//! Registers this machine with a BreakDesk server, keeps a signaling connection open and accepts
+//! every request in password mode; the viewer must then authenticate end-to-end with the configured
+//! password over the encrypted data channel. Nobody is in front of the screen, so there is no
+//! on-screen approval and no temporary password: only the permanent one.
 //!
 //! `--selftest N` captures and encodes N frames locally (no server) and prints timings.
 
@@ -17,33 +17,43 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-use nexo_core::auth::{hash_password, AuthGuard};
-use nexo_core::host::{ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent};
-use nexo_core::identity::{self, Identity};
-use nexo_core::input::InputHandle;
-use nexo_core::protocol::{
+use breakdesk_core::auth::{hash_password, AccessKeys, AuthGuard};
+use breakdesk_core::host::{
+    ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent,
+};
+use breakdesk_core::identity::{self, Identity};
+use breakdesk_core::input::InputHandle;
+use breakdesk_core::protocol::{
     IceCandidate, IceServer, Permissions, QualityPreset, SessionMode, SignalData,
 };
-use nexo_core::settings::Store;
+use breakdesk_core::settings::Store;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "nexo-hostd",
+    name = "breakdesk-hostd",
     version,
-    about = "Nexo headless unattended host agent"
+    about = "BreakDesk headless unattended host agent"
 )]
 struct Args {
     /// Server base URL (http(s)://host:port)
-    #[arg(long, env = "NEXO_SERVER", default_value = "http://localhost:8080")]
+    #[arg(
+        long,
+        env = "BREAKDESK_SERVER",
+        default_value = "http://localhost:8080"
+    )]
     server: String,
     /// Directory for the device key, audit log and received files
-    #[arg(long, env = "NEXO_DATA_DIR", default_value = "./nexo-hostd-data")]
+    #[arg(
+        long,
+        env = "BREAKDESK_DATA_DIR",
+        default_value = "./breakdesk-hostd-data"
+    )]
     data_dir: PathBuf,
-    /// Unattended-access password (min. 8 chars). Prefer the NEXO_PASSWORD env var.
-    #[arg(long, env = "NEXO_PASSWORD", hide_env_values = true)]
+    /// Unattended-access password (min. 8 chars). Prefer the BREAKDESK_PASSWORD env var.
+    #[arg(long, env = "BREAKDESK_PASSWORD", hide_env_values = true)]
     password: Option<String>,
     /// Device name shown to viewers
-    #[arg(long, env = "NEXO_NAME")]
+    #[arg(long, env = "BREAKDESK_NAME")]
     name: Option<String>,
     /// Only these viewer IDs may connect (repeatable or comma-separated)
     #[arg(long, value_delimiter = ',')]
@@ -78,7 +88,7 @@ async fn main() -> Result<()> {
     let password = args
         .password
         .clone()
-        .ok_or_else(|| anyhow!("--password or NEXO_PASSWORD is required"))?;
+        .ok_or_else(|| anyhow!("--password or BREAKDESK_PASSWORD is required"))?;
     if password.chars().count() < 8 {
         bail!("password must have at least 8 characters");
     }
@@ -87,10 +97,10 @@ async fn main() -> Result<()> {
 }
 
 fn selftest(frames: u32) -> Result<()> {
-    use nexo_core::capture::{list_monitors, open_capturer};
-    use nexo_core::convert::{to_i420, I420Frame};
-    use nexo_core::encoder::{EncoderParams, H264Encoder};
-    use nexo_core::host::stream::encode_size;
+    use breakdesk_core::capture::{list_monitors, open_capturer};
+    use breakdesk_core::convert::{to_i420, I420Frame};
+    use breakdesk_core::encoder::{EncoderParams, H264Encoder};
+    use breakdesk_core::host::stream::encode_size;
 
     let monitors = list_monitors()?;
     for m in &monitors {
@@ -195,7 +205,7 @@ impl HostEvents for WsEvents {
         tracing::info!(session = session_id, "chat from viewer: {}", msg.text);
     }
     fn on_transfer(&self, session_id: &str, ev: TransferEvent) {
-        if !matches!(ev.state, nexo_core::host::TransferState::Active) {
+        if !matches!(ev.state, breakdesk_core::host::TransferState::Active) {
             tracing::info!(
                 session = session_id,
                 "transfer {:?} {} {:?} {}/{}",
@@ -207,17 +217,18 @@ impl HostEvents for WsEvents {
             );
         }
     }
-    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str) {
+    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str, method: Option<&str>) {
         tracing::info!(
             session = session_id,
             viewer = viewer_id,
             ok,
-            "unattended auth"
+            method,
+            "password auth"
         );
         let _ = self.tx.send(json!({
             "type":"audit","sessionId":session_id,
-            "event": if ok {"unattended_auth_ok"} else {"unattended_auth_failed"},
-            "detail": {"viewerId": viewer_id}
+            "event": if ok {"auth_ok"} else {"auth_failed"},
+            "detail": {"viewerId": viewer_id, "method": method}
         }));
     }
     fn on_ended(&self, session_id: &str, reason: &str) {
@@ -237,7 +248,7 @@ struct Agent {
     http: reqwest::Client,
     identity: Arc<Identity>,
     store: Arc<Store>,
-    hash: String,
+    access: Arc<AccessKeys>,
     guard: Arc<AuthGuard>,
     input: InputHandle,
     name: String,
@@ -248,7 +259,7 @@ impl Agent {
     fn new(args: Args, password: &str) -> Result<Self> {
         let identity = Arc::new(Identity::load_or_create(&args.data_dir)?);
         let store = Arc::new(Store::new(&args.data_dir)?);
-        let name = args.name.clone().unwrap_or_else(nexo_core::hostname);
+        let name = args.name.clone().unwrap_or_else(breakdesk_core::hostname);
         let base = args.server.trim_end_matches('/').to_string();
         Ok(Self {
             http: reqwest::Client::builder()
@@ -256,7 +267,13 @@ impl Agent {
                 .build()?,
             identity,
             store,
-            hash: hash_password(password)?,
+            access: {
+                // Headless agent: permanent password only (no screen to show a temporary one).
+                let k = AccessKeys::default();
+                k.configure(false, true, 8);
+                k.set_permanent_hash(Some(hash_password(password)?));
+                Arc::new(k)
+            },
             guard: Arc::new(AuthGuard::new()),
             input: InputHandle::spawn(),
             name,
@@ -287,8 +304,9 @@ impl Agent {
                 json!({
                     "publicKey": self.identity.public_key_b64(),
                     "name": self.name,
-                    "os": nexo_core::os_name(),
-                    "appVersion": format!("hostd-{}", nexo_core::APP_VERSION),
+                    "os": breakdesk_core::os_name(),
+                    "osUser": breakdesk_core::os_user(),
+                    "appVersion": format!("hostd-{}", breakdesk_core::APP_VERSION),
                 }),
             )
             .await?;
@@ -330,8 +348,8 @@ impl Agent {
                 }
             }
         };
-        println!("NEXO_ID={device_id}");
-        println!("NEXO_FINGERPRINT={}", self.identity.fingerprint());
+        println!("BREAKDESK_ID={device_id}");
+        println!("BREAKDESK_FINGERPRINT={}", self.identity.fingerprint());
         let mut active: Option<(String, Active)> = None;
         let mut backoff = Duration::from_secs(1);
         loop {
@@ -377,7 +395,7 @@ impl Agent {
                     sink.send(Message::Text(v.to_string().into())).await?;
                 }
                 _ = ping.tick() => {
-                    sink.send(Message::Text(json!({"type":"ping","ts":nexo_core::protocol::now_ms()}).to_string().into())).await?;
+                    sink.send(Message::Text(json!({"type":"ping","ts":breakdesk_core::protocol::now_ms()}).to_string().into())).await?;
                 }
                 msg = stream.next() => {
                     let Some(msg) = msg else { break };
@@ -423,8 +441,7 @@ impl Agent {
             }
             "incoming" => {
                 let viewer = v["viewer"]["deviceId"].as_str().unwrap_or("").to_string();
-                let not_allowed = v["mode"] != "unattended"
-                    || (!self.args.allow.is_empty() && !self.args.allow.contains(&viewer));
+                let not_allowed = !self.args.allow.is_empty() && !self.args.allow.contains(&viewer);
                 let reason = if not_allowed {
                     Some("not_allowed")
                 } else if self.guard.blocked_remaining(&viewer).is_some() {
@@ -438,7 +455,7 @@ impl Agent {
                     "incoming",
                     Some(&sid),
                     Some(&viewer),
-                    json!({"mode": v["mode"], "rejected": reason}),
+                    json!({"mode": "password", "rejected": reason}),
                 );
                 if let Some(r) = reason {
                     tracing::info!("rejecting {sid} from {viewer}: {r}");
@@ -449,7 +466,7 @@ impl Agent {
                         files: true,
                         chat: true,
                     };
-                    let _ = tx.send(json!({"type":"accept","sessionId":sid,"permissions":perms}));
+                    let _ = tx.send(json!({"type":"accept","sessionId":sid,"mode":"password","permissions":perms}));
                 }
             }
             "session_started" => {
@@ -470,14 +487,15 @@ impl Agent {
                 let peer = &v["peer"];
                 let cfg = HostConfig {
                     session_id: sid.clone(),
-                    mode: SessionMode::Unattended,
+                    mode: SessionMode::Password,
                     ice_servers: ice,
                     permissions: perms,
                     viewer_id: peer["deviceId"].as_str().unwrap_or("").into(),
                     viewer_name: peer["name"].as_str().unwrap_or("").into(),
                     host_name: self.name.clone(),
-                    os: nexo_core::os_name(),
-                    unattended_hash: Some(self.hash.clone()),
+                    os: breakdesk_core::os_name(),
+                    access: self.access.clone(),
+                    allow_click: false,
                     allowed_device_ids: self.args.allow.clone(),
                     auth_guard: self.guard.clone(),
                     receive_dir: self

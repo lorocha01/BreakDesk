@@ -105,6 +105,8 @@ export interface ViewerState {
   startedAt: number;
   authError: string | null;
   authBusy: boolean;
+  /** Como o computador remoto aceita a conexão: 'password' e/ou 'click' (o dono aprova na tela). */
+  authMethods: Array<'password' | 'click'>;
   peerOffline: boolean;
   endReason: string | null;
   quality: QualityPreset;
@@ -116,7 +118,6 @@ export interface ViewerState {
 export interface OutgoingState {
   reqId: string;
   targetId: string;
-  mode: Mode;
   sessionId: string | null;
   targetName: string | null;
   status: 'sending' | 'pending' | 'rejected' | 'timeout' | 'error';
@@ -139,6 +140,8 @@ export interface HostState {
 
 export interface IncomingRequest {
   sessionId: string;
+  /** attended: pedido antes da conexão (aceitar inicia a sessão).
+   *  password: a sessão já está conectada aguardando senha; aceitar aprova na tela. */
   mode: Mode;
   viewer: PeerInfo;
   receivedAt: number;
@@ -169,9 +172,11 @@ export interface AppState {
   incoming: IncomingRequest[];
   securityAlert: SecurityAlert | null;
   pendingPassword: string | null;
+  /** Senha temporária exibida na tela inicial (só existe na memória do app). */
+  tempPassword: string | null;
 }
 
-const RECENTS_KEY = 'nexo.recents.v1';
+const RECENTS_KEY = 'breakdesk.recents.v1';
 
 function loadRecents(): RecentDevice[] {
   try {
@@ -200,6 +205,7 @@ export const useApp = create<AppState>(() => ({
   incoming: [],
   securityAlert: null,
   pendingPassword: null,
+  tempPassword: null,
 }));
 
 export const setApp = useApp.setState;

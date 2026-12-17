@@ -118,15 +118,21 @@ export class HostController {
         if (p.state === 'error') notify('error', t.notif.transferFailed, p.message || p.name);
       },
     );
-    await on('host://auth', (p: { sessionId: string; ok: boolean; viewerId: string }) => {
+    await on('host://auth', (p: { sessionId: string; ok: boolean; viewerId: string; method?: string | null }) => {
       this.send({
         type: 'audit',
         sessionId: p.sessionId,
-        event: p.ok ? 'unattended_auth_ok' : 'unattended_auth_failed',
-        detail: { viewerId: p.viewerId },
+        event: p.ok ? (p.method === 'click' ? 'approved_on_screen' : 'auth_ok') : 'auth_failed',
+        detail: { viewerId: p.viewerId, method: p.method ?? null },
       });
-      if (p.ok) notify('warning', t.notif.unattendedAccess, `ID ${p.viewerId}`);
-      else notify('warning', t.notif.authFailed, `ID ${p.viewerId}`);
+      if (p.ok) {
+        // Autorizado (senha ou clique): o pedido de aprovação na tela deixa de valer.
+        setApp((st) => ({ incoming: st.incoming.filter((r) => r.sessionId !== p.sessionId) }));
+        const peer = getApp().host?.peer;
+        const who = peer?.name || p.viewerId;
+        if (p.method === 'click') notify('info', t.notif.connected, t.hosting.beingAccessed(who));
+        else notify('warning', t.notif.passwordAccess, t.hosting.beingAccessed(who));
+      } else notify('warning', t.notif.authFailed, `ID ${p.viewerId}`);
     });
     await on('host://ended', (p: { sessionId: string; reason: string }) => {
       if (getApp().host?.sessionId !== p.sessionId) return;
@@ -141,7 +147,7 @@ export class HostController {
       await listen('indicator://open-chat', async () => {
         await this.showMain();
         setApp({ view: 'home' });
-        window.dispatchEvent(new CustomEvent('nexo:open-host-chat'));
+        window.dispatchEvent(new CustomEvent('breakdesk:open-host-chat'));
       }),
     );
   }
@@ -159,7 +165,14 @@ export class HostController {
 
   // ---- signaling from server -------------------------------------------------
 
-  onIncoming(sessionId: string, mode: 'attended' | 'unattended', viewer: PeerInfo): void {
+  /**
+   * Pedido de conexão. Conforme o modo de aprovação deste computador:
+   * - click: mostra o pedido; só conecta se o dono clicar em Aceitar (modo `attended`);
+   * - password: aceita a sinalização (modo `password`); nada é enviado até a senha ser provada
+   *   pelo canal cifrado (verificação no núcleo Rust);
+   * - both: como `password`, e o dono também pode aprovar na tela enquanto a senha é pedida.
+   */
+  onIncoming(sessionId: string, viewer: PeerInfo): void {
     const s = getApp();
     if (!this.supported) {
       this.send({ type: 'reject', sessionId, reason: 'not_allowed' });
@@ -178,19 +191,25 @@ export class HostController {
       notify('error', t.notif.keyChanged, t.errors.keyMismatch);
       return;
     }
-    if (mode === 'unattended') {
-      const u = s.settings.unattended;
-      const allowed = u.enabled && u.hasPassword && (u.allowedDeviceIds.length === 0 || u.allowedDeviceIds.includes(viewer.deviceId));
-      if (allowed) {
-        // Password is verified end-to-end by the Rust engine over the data channel.
-        this.send({ type: 'accept', sessionId, permissions: s.settings.defaultPermissions });
-      } else {
-        this.send({ type: 'reject', sessionId, reason: 'not_allowed' });
-        this.send({ type: 'audit', sessionId, event: 'unattended_refused', detail: { viewerId: viewer.deviceId } });
-      }
+    const a = s.settings.access;
+    const listed = a.allowedDeviceIds.length === 0 || a.allowedDeviceIds.includes(viewer.deviceId);
+    const hasPassword = (a.passwordUse !== 'permanent' && !!s.tempPassword) || (a.passwordUse !== 'temporary' && a.hasPermanentPassword);
+    const byPassword = a.approvalMode !== 'click' && hasPassword && listed;
+    if (byPassword) {
+      // A senha é verificada ponta a ponta pelo núcleo Rust, pelo canal de dados cifrado.
+      this.send({ type: 'accept', sessionId, mode: 'password', permissions: s.settings.defaultPermissions });
       return;
     }
-    const req: IncomingRequest = { sessionId, mode, viewer, receivedAt: Date.now(), known: trust === 'known' };
+    if (a.approvalMode === 'password') {
+      this.send({ type: 'reject', sessionId, reason: 'not_allowed' });
+      this.send({ type: 'audit', sessionId, event: 'password_access_refused', detail: { viewerId: viewer.deviceId, listed, hasPassword } });
+      return;
+    }
+    this.promptApproval({ sessionId, mode: 'attended', viewer, receivedAt: Date.now(), known: trust === 'known' });
+  }
+
+  private promptApproval(req: IncomingRequest) {
+    const { sessionId, viewer } = req;
     setApp((st) => ({ incoming: [...st.incoming.filter((r) => r.sessionId !== sessionId), req] }));
     chime();
     notify('info', t.notif.incoming, `${viewer.name || 'ID'} · ${viewer.deviceId}`, { toast: false });
@@ -199,16 +218,33 @@ export class HostController {
   }
 
   accept(sessionId: string, permissions: Permissions): void {
+    const req = getApp().incoming.find((r) => r.sessionId === sessionId);
     setApp((st) => ({ incoming: st.incoming.filter((r) => r.sessionId !== sessionId) }));
+    if (req?.mode === 'password') {
+      // Sessão já conectada aguardando senha: o dono aprova na tela.
+      const h = getApp().host;
+      if (!h || h.sessionId !== sessionId || !this.platform.host) return;
+      patchHost({ permissions });
+      void this.platform.host.approve(sessionId, permissions).catch((e) => {
+        console.warn('[host] approve', e);
+        notify('error', t.errors.generic, String(e));
+      });
+      return;
+    }
     if (getApp().host) {
       this.send({ type: 'reject', sessionId, reason: 'busy' });
       return;
     }
-    this.send({ type: 'accept', sessionId, permissions });
+    this.send({ type: 'accept', sessionId, mode: 'attended', permissions });
   }
 
   reject(sessionId: string, reason = 'user'): void {
+    const req = getApp().incoming.find((r) => r.sessionId === sessionId);
     setApp((st) => ({ incoming: st.incoming.filter((r) => r.sessionId !== sessionId) }));
+    if (req?.mode === 'password') {
+      if (getApp().host?.sessionId === sessionId) void this.end('rejected');
+      return;
+    }
     this.send({ type: 'reject', sessionId, reason });
   }
 
@@ -247,7 +283,8 @@ export class HostController {
         transfers: [],
       },
     });
-    notify('info', t.notif.connected, t.hosting.beingAccessed(p.peer.name || p.peer.deviceId));
+    // Com senha, o acesso só é liberado após a autenticação (aviso no handler de host://auth).
+    if (p.mode !== 'password') notify('info', t.notif.connected, t.hosting.beingAccessed(p.peer.name || p.peer.deviceId));
     try {
       await host.start({
         sessionId: p.sessionId,
@@ -264,6 +301,16 @@ export class HostController {
       return;
     }
     void this.openIndicator();
+    if (p.mode === 'password' && getApp().settings.access.approvalMode === 'both') {
+      // Enquanto quem acessa não prova a senha, o dono pode aprovar (ou recusar) na tela.
+      this.promptApproval({
+        sessionId: p.sessionId,
+        mode: 'password',
+        viewer: p.peer,
+        receivedAt: Date.now(),
+        known: trustStatus(p.peer) === 'known',
+      });
+    }
   }
 
   onSignal(sessionId: string, data: SignalData): Promise<void> {
@@ -336,6 +383,7 @@ export class HostController {
   private finish(sessionId: string, reason: string, engineAlreadyStopped: boolean) {
     if (this.stopping.has(sessionId)) return;
     this.stopping.add(sessionId);
+    setApp((st) => ({ incoming: st.incoming.filter((r) => r.sessionId !== sessionId) }));
     const h = getApp().host;
     if (!engineAlreadyStopped && this.platform.host) {
       void this.platform.host.stop(sessionId, reason).catch(() => {});
@@ -386,7 +434,7 @@ export class HostController {
       }
       const w = new WebviewWindow('indicator', {
         url: 'index.html#/indicator',
-        title: 'Nexo — sessão ativa',
+        title: 'BreakDesk — sessão ativa',
         width,
         height: 56,
         x,

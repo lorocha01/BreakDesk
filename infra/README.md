@@ -1,4 +1,4 @@
-# Nexo — Infraestrutura
+# BreakDesk — Infraestrutura
 
 Componentes (todos em `docker-compose.yml`):
 
@@ -30,7 +30,7 @@ portas no **painel do provedor**: TCP 80, 443, 3478, 5349 e UDP 3478, 49160–49
 Depois, gere o instalador do app já apontando para esse servidor:
 
 ```bash
-NEXO_SERVER=https://SEU-ENDERECO installer/windows/build.sh
+BREAKDESK_SERVER=https://SEU-ENDERECO installer/windows/build.sh
 ```
 
 Os apps passam a usar o servidor público automaticamente, inclusive os que estavam em
@@ -38,7 +38,7 @@ modo rede local.
 
 ## Implantação manual em uma VPS
 
-Requisitos: Linux com Docker + Compose v2, um domínio (ex.: `nexo.suaempresa.com.br`)
+Requisitos: Linux com Docker + Compose v2, um domínio (ex.: `breakdesk.suaempresa.com.br`)
 com registro **A/AAAA** apontando para o IP público da VPS.
 
 1. Libere no firewall (e no *security group* do provedor):
@@ -60,7 +60,7 @@ com registro **A/AAAA** apontando para o IP público da VPS.
    ```bash
    cd infra
    cp .env.example .env
-   # preencha NEXO_DOMAIN, ACME_EMAIL e gere os segredos:
+   # preencha BREAKDESK_DOMAIN, ACME_EMAIL e gere os segredos:
    openssl rand -hex 24      # POSTGRES_PASSWORD
    openssl rand -base64 48   # JWT_SECRET
    openssl rand -hex 32      # TURN_SECRET
@@ -71,7 +71,7 @@ com registro **A/AAAA** apontando para o IP público da VPS.
    ```bash
    docker compose up -d --build
    docker compose logs -f server
-   curl https://$NEXO_DOMAIN/healthz   # {"ok":true}
+   curl https://$BREAKDESK_DOMAIN/healthz   # {"ok":true}
    ```
    As migrações do banco rodam automaticamente na inicialização do servidor.
 
@@ -98,7 +98,7 @@ que o TURN seja usado para acessar a rede interna do servidor.
 
 ## Operação
 
-- Backup do banco: `docker compose exec postgres pg_dump -U nexo nexo > backup.sql`
+- Backup do banco: `docker compose exec postgres pg_dump -U breakdesk breakdesk > backup.sql`
 - Atualizar: `git pull && docker compose up -d --build`
 - Logs: `docker compose logs -f server coturn`
 - Escala: o hub de sinalização mantém presença em memória — rode **uma** instância

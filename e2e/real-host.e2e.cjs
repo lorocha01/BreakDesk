@@ -1,4 +1,4 @@
-// E2E com host REAL (nexo-hostd em Rust capturando um Xvfb) e a UI web real (Chromium).
+// E2E com host REAL (breakdesk-hostd em Rust capturando um Xvfb) e a UI web real (Chromium).
 // Executado por e2e/run.sh, que prepara servidor, coturn, Xvfb e o agente.
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -31,7 +31,7 @@ async function runScenario(browser, { name, relayOnly }) {
   log(`=== cenário: ${name}`);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ignoreHTTPSErrors: !!process.env.IGNORE_HTTPS });
   await ctx.addInitScript(({ server, relayOnly }) => {
-    if (!localStorage.getItem('nexo.web.settings.v1')) localStorage.setItem('nexo.web.settings.v1', JSON.stringify({ serverUrl: server }));
+    if (!localStorage.getItem('breakdesk.web.settings.v1')) localStorage.setItem('breakdesk.web.settings.v1', JSON.stringify({ serverUrl: server }));
     if (relayOnly) {
       // Simula redes que não permitem conexão direta: o viewer só pode usar candidatos TURN.
       const Orig = window.RTCPeerConnection;
@@ -49,14 +49,17 @@ async function runScenario(browser, { name, relayOnly }) {
 
   // Pedido não supervisionado com senha errada → prompt → senha correta
   await page.fill('[data-testid=remote-id-input]', HOST_ID);
-  await page.click('[data-testid=mode-toggle] button:nth-child(2)');
-  await page.fill('[data-testid=unattended-password]', 'senha-errada');
   await page.click('[data-testid=connect-button]');
   await page.waitForSelector('[data-testid=password-input]', { timeout: 30000 }).catch(async (e) => {
     await page.screenshot({ path: path.join(OUT, `falha-${name}.png`) });
     throw e;
   });
-  check(true, 'host Rust recusou senha errada e pediu a senha');
+  check(true, 'host Rust pediu a senha pelo canal cifrado');
+  await page.fill('[data-testid=password-input]', 'senha-errada');
+  await page.click('[data-testid=auth-submit]');
+  await page.waitForSelector('[data-testid=auth-hint]', { timeout: 10000 }).catch(() => {});
+  await sleep(500);
+  check(await page.isVisible('[data-testid=password-input]'), 'senha errada recusada; o pedido continua aberto');
   await page.fill('[data-testid=password-input]', PASSWORD);
   await page.click('[data-testid=auth-submit]');
   await page.waitForSelector('[data-testid=session-status][data-status=streaming]', { timeout: 30000 });
@@ -95,14 +98,14 @@ async function runScenario(browser, { name, relayOnly }) {
   await page.mouse.click(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
   // Digita como um teclado físico: caracteres com Shift seguram ShiftLeft de verdade.
   const SHIFTED = { '>': 'Period', '<': 'Comma', '_': 'Minus', ':': 'Semicolon' };
-  for (const ch of `echo nexo-${name} > ${marker}`) {
+  for (const ch of `echo breakdesk-${name} > ${marker}`) {
     const upper = /^[A-Z]$/.test(ch) ? `Key${ch}` : null;
     if (SHIFTED[ch] || upper) { await page.keyboard.down('Shift'); await page.keyboard.press(SHIFTED[ch] || upper); await page.keyboard.up('Shift'); }
     else await page.keyboard.type(ch);
     await sleep(10);
   }
   await page.keyboard.press('Enter');
-  const okKbd = await waitFor(() => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim() === `nexo-${name}`, 6000);
+  const okKbd = await waitFor(() => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim() === `breakdesk-${name}`, 6000);
   try { execFileSync('import', ['-display', DISPLAY, '-window', 'root', path.join(OUT, `host-tela-${name}.png`)]); } catch {}
   check(okKbd, 'teclado remoto executou comando no terminal do host');
 

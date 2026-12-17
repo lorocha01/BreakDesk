@@ -96,7 +96,7 @@ pub fn spawn(
     events: tokio::sync::mpsc::UnboundedSender<StreamEvent>,
 ) {
     std::thread::Builder::new()
-        .name("nexo-capture".into())
+        .name("breakdesk-capture".into())
         .spawn(move || run(shared, tx, events))
         .expect("spawn capture thread");
 }

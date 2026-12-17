@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Instala o servidor público do Nexo numa VPS (Ubuntu 22.04/24.04 ou Debian 12):
-#   - rendezvous: IDs, autenticação, sinalização e histórico (servidor Nexo + PostgreSQL)
+# Instala o servidor público do BreakDesk numa VPS (Ubuntu 22.04/24.04 ou Debian 12):
+#   - rendezvous: IDs, autenticação, sinalização e histórico (servidor BreakDesk + PostgreSQL)
 #   - relay: TURN (coturn) para quando os computadores não conseguem conexão direta
 #   - HTTPS automático (Caddy + Let's Encrypt)
 #
@@ -26,13 +26,13 @@ PUBLIC_IP="$(curl -fsS4 --max-time 10 https://api.ipify.org || curl -fsS4 --max-
 [ -n "$PUBLIC_IP" ] || { echo "Não consegui descobrir o IP público desta VPS."; exit 1; }
 PRIVATE_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") print $(i+1)}')"
 
-EXISTING_DOMAIN="$( [ -f .env ] && sed -n 's/^NEXO_DOMAIN=//p' .env || true )"
+EXISTING_DOMAIN="$( [ -f .env ] && sed -n 's/^BREAKDESK_DOMAIN=//p' .env || true )"
 DOMAIN="${1:-${EXISTING_DOMAIN:-${PUBLIC_IP//./-}.sslip.io}}"
 
 if [ ! -f .env ]; then
   echo "==> Gerando senhas (.env)"
   cat > .env <<ENV
-NEXO_DOMAIN=$DOMAIN
+BREAKDESK_DOMAIN=$DOMAIN
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 TURN_SECRET=$(openssl rand -hex 32)
@@ -42,7 +42,7 @@ LOG_LEVEL=info
 ENV
   chmod 600 .env
 else
-  sed -i "s|^NEXO_DOMAIN=.*|NEXO_DOMAIN=$DOMAIN|" .env
+  sed -i "s|^BREAKDESK_DOMAIN=.*|BREAKDESK_DOMAIN=$DOMAIN|" .env
 fi
 
 # VPS atrás de NAT 1:1 (AWS, GCP, Azure, Oracle): o TURN precisa anunciar o IP público.
@@ -80,7 +80,7 @@ docker compose restart coturn >/dev/null
 cat <<MSG
 
 ============================================================
- Servidor público do Nexo pronto!
+ Servidor público do BreakDesk pronto!
 
    Endereço:  https://$DOMAIN
 
@@ -88,7 +88,7 @@ cat <<MSG
    TCP 80, 443, 3478, 5349   e   UDP 3478, 49160-49200
 
  Para gerar o instalador do app já configurado com este servidor:
-   NEXO_SERVER=https://$DOMAIN installer/windows/build.sh
+   BREAKDESK_SERVER=https://$DOMAIN installer/windows/build.sh
 
  Ou, nos apps já instalados: Configurações -> Geral -> Servidor:
    https://$DOMAIN   -> Aplicar

@@ -1,19 +1,19 @@
-# Nexo — infraestrutura de produção (sinalização + PostgreSQL + TURN + TLS)
+# BreakDesk — infraestrutura de produção (sinalização + PostgreSQL + TURN + TLS)
 # Uso: cp .env.example .env && editar && docker compose up -d --build
-name: nexo
+name: breakdesk
 
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: nexo
+      POSTGRES_USER: breakdesk
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
-      POSTGRES_DB: nexo
+      POSTGRES_DB: breakdesk
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nexo -d nexo"]
+      test: ["CMD-SHELL", "pg_isready -U breakdesk -d breakdesk"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -21,7 +21,7 @@ services:
 
   server:
     build: ../server
-    image: nexo-server:latest
+    image: breakdesk-server:latest
     restart: unless-stopped
     depends_on:
       postgres:
@@ -29,11 +29,11 @@ services:
     environment:
       NODE_ENV: production
       PORT: 8080
-      DATABASE_URL: postgres://nexo:${POSTGRES_PASSWORD}@postgres:5432/nexo
+      DATABASE_URL: postgres://breakdesk:${POSTGRES_PASSWORD}@postgres:5432/breakdesk
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env}
       TURN_SECRET: ${TURN_SECRET:?defina TURN_SECRET no .env}
-      TURN_URLS: turn:${NEXO_DOMAIN}:3478?transport=udp,turn:${NEXO_DOMAIN}:3478?transport=tcp,turns:${NEXO_DOMAIN}:5349?transport=tcp
-      STUN_URLS: stun:${NEXO_DOMAIN}:3478
+      TURN_URLS: turn:${BREAKDESK_DOMAIN}:3478?transport=udp,turn:${BREAKDESK_DOMAIN}:3478?transport=tcp,turns:${BREAKDESK_DOMAIN}:5349?transport=tcp
+      STUN_URLS: stun:${BREAKDESK_DOMAIN}:3478
       CORS_ORIGINS: ${CORS_ORIGINS:-tauri://localhost,http://tauri.localhost,https://tauri.localhost}
       TRUST_PROXY: "true"
       MIGRATE_ON_START: "true"
@@ -49,7 +49,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      NEXO_DOMAIN: ${NEXO_DOMAIN:?defina NEXO_DOMAIN no .env}
+      BREAKDESK_DOMAIN: ${BREAKDESK_DOMAIN:?defina BREAKDESK_DOMAIN no .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -65,7 +65,7 @@ services:
     depends_on: [caddy]
     environment:
       TURN_SECRET: ${TURN_SECRET}
-      NEXO_DOMAIN: ${NEXO_DOMAIN}
+      BREAKDESK_DOMAIN: ${BREAKDESK_DOMAIN}
       TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
     volumes:
       - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
@@ -73,11 +73,11 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        CERT_DIR=/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$$NEXO_DOMAIN;
+        CERT_DIR=/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$$BREAKDESK_DOMAIN;
         exec turnserver -c /etc/coturn/turnserver.conf
         --static-auth-secret="$$TURN_SECRET"
-        --realm="$$NEXO_DOMAIN" --server-name="$$NEXO_DOMAIN"
-        --cert="$$CERT_DIR/$$NEXO_DOMAIN.crt" --pkey="$$CERT_DIR/$$NEXO_DOMAIN.key"
+        --realm="$$BREAKDESK_DOMAIN" --server-name="$$BREAKDESK_DOMAIN"
+        --cert="$$CERT_DIR/$$BREAKDESK_DOMAIN.crt" --pkey="$$CERT_DIR/$$BREAKDESK_DOMAIN.key"
         $${TURN_EXTERNAL_IP:+--external-ip=$$TURN_EXTERNAL_IP}
 
 volumes:

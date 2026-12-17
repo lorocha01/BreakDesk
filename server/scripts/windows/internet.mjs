@@ -1,4 +1,4 @@
-// Acesso pela internet para o servidor Nexo rodando num PC (sem VPS):
+// Acesso pela internet para o servidor BreakDesk rodando num PC (sem VPS):
 //  - DuckDNS: endereço fixo gratuito (ex.: minhaempresa.duckdns.org), atualizado com o IP atual.
 //  - Let's Encrypt (ACME DNS-01 via DuckDNS): certificado HTTPS válido, renovado sozinho.
 //    DNS-01 não precisa de porta 80 aberta; só a porta HTTPS encaminhada no roteador.
@@ -13,9 +13,9 @@ import path from 'node:path';
 import { X509Certificate } from 'node:crypto';
 
 // Substituíveis só para testes automatizados (Pebble = servidor ACME de teste do Let's Encrypt).
-const DUCKDNS = process.env.NEXO_DUCKDNS_URL || 'https://www.duckdns.org/update';
-const ACME_DIRECTORY = process.env.NEXO_ACME_DIRECTORY || '';
-const DNS_WAIT_MS = Number(process.env.NEXO_ACME_DNS_WAIT_MS || 45_000);
+const DUCKDNS = process.env.BREAKDESK_DUCKDNS_URL || 'https://www.duckdns.org/update';
+const ACME_DIRECTORY = process.env.BREAKDESK_ACME_DIRECTORY || '';
+const DNS_WAIT_MS = Number(process.env.BREAKDESK_ACME_DNS_WAIT_MS || 45_000);
 const RENEW_BEFORE_DAYS = 30;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

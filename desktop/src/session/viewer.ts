@@ -232,12 +232,14 @@ export class ViewerSession {
   private onControl(msg: HostControlMsg) {
     switch (msg.t) {
       case 'auth_required': {
+        const authMethods = msg.methods ?? ['password'];
         const pw = getApp().pendingPassword;
-        if (pw && !this.passwordTried) {
+        if (pw && !this.passwordTried && authMethods.includes('password')) {
           this.passwordTried = true;
+          patchViewer({ authMethods });
           this.authenticate(pw);
         } else {
-          patchViewer({ status: 'auth', authBusy: false });
+          patchViewer({ status: 'auth', authBusy: false, authMethods });
         }
         break;
       }
@@ -249,7 +251,11 @@ export class ViewerSession {
           patchViewer({
             status: 'auth',
             authBusy: false,
-            authError: blocked ? 'blocked' : `left:${msg.attemptsLeft ?? ''}`,
+            authError: blocked
+              ? 'blocked'
+              : msg.reason === 'not_allowed' || msg.reason === 'not_configured'
+                ? msg.reason
+                : `left:${msg.attemptsLeft ?? ''}`,
           });
         }
         break;

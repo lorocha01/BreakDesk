@@ -1,10 +1,14 @@
-//! Unattended-access password hashing (Argon2id) and brute-force lockout.
+//! Access passwords: the temporary password (random, kept only in memory), the permanent
+//! password (Argon2id hash on disk), verification and brute-force lockout.
 
 use argon2::password_hash::{
     rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
 };
 use argon2::Argon2;
 use parking_lot::Mutex;
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -28,9 +32,158 @@ pub fn verify_password(phc: &str, password: &str) -> bool {
     }
 }
 
+/// Characters of the temporary password: lowercase letters and digits without the
+/// look-alikes `0 o 1 i l`, so it can be read aloud or over the phone (31 symbols).
+pub const TEMP_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+pub const TEMP_LEN_DEFAULT: usize = 8;
+pub const TEMP_LEN_MIN: usize = 6;
+pub const TEMP_LEN_MAX: usize = 12;
+
+/// New temporary password from the OS CSPRNG (8 chars ≈ 39.6 bits).
+pub fn generate_temp_password(len: usize) -> String {
+    let len = len.clamp(TEMP_LEN_MIN, TEMP_LEN_MAX);
+    let mut rng = rand::rngs::OsRng;
+    (0..len)
+        .map(|_| TEMP_ALPHABET[rng.gen_range(0..TEMP_ALPHABET.len())] as char)
+        .collect()
+}
+
+/// Constant-time equality (compares SHA-256 digests so lengths do not leak either).
+fn ct_eq(a: &str, b: &str) -> bool {
+    let (da, db) = (Sha256::digest(a.as_bytes()), Sha256::digest(b.as_bytes()));
+    da.iter()
+        .zip(db.iter())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
+}
+
+/// Which password the viewer proved to know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PasswordKind {
+    Temporary,
+    Permanent,
+}
+
+/// Passwords currently accepted by this host (a snapshot of [`AccessKeys`]).
+#[derive(Debug, Clone, Default)]
+pub struct Credentials {
+    pub temp: Option<String>,
+    pub permanent_hash: Option<String>,
+}
+
+impl Credentials {
+    pub fn is_empty(&self) -> bool {
+        self.temp.is_none() && self.permanent_hash.is_none()
+    }
+
+    /// Checks the temporary password first (cheap, constant time), then the permanent one.
+    pub fn verify(&self, password: &str) -> Option<PasswordKind> {
+        let password = password.trim();
+        if password.is_empty() {
+            return None;
+        }
+        if let Some(t) = &self.temp {
+            if ct_eq(t, password) {
+                return Some(PasswordKind::Temporary);
+            }
+        }
+        if let Some(h) = &self.permanent_hash {
+            if verify_password(h, password) {
+                return Some(PasswordKind::Permanent);
+            }
+        }
+        None
+    }
+}
+
+/// Live access passwords of the device, shared by every host session.
+///
+/// The temporary password exists only in this process's memory: it is never written to disk
+/// nor sent to the server. A restart of the app produces a new one.
+pub struct AccessKeys {
+    inner: Mutex<KeysInner>,
+}
+
+struct KeysInner {
+    temp: String,
+    temp_len: usize,
+    use_temp: bool,
+    permanent_hash: Option<String>,
+    use_permanent: bool,
+}
+
+impl Default for AccessKeys {
+    fn default() -> Self {
+        Self::new(TEMP_LEN_DEFAULT)
+    }
+}
+
+impl AccessKeys {
+    pub fn new(temp_len: usize) -> Self {
+        Self {
+            inner: Mutex::new(KeysInner {
+                temp: generate_temp_password(temp_len),
+                temp_len: temp_len.clamp(TEMP_LEN_MIN, TEMP_LEN_MAX),
+                use_temp: true,
+                permanent_hash: None,
+                use_permanent: true,
+            }),
+        }
+    }
+
+    /// Which kinds are accepted, and the length of future temporary passwords. Changing the
+    /// length renews the temporary password.
+    pub fn configure(&self, use_temp: bool, use_permanent: bool, temp_len: usize) {
+        let mut k = self.inner.lock();
+        k.use_temp = use_temp;
+        k.use_permanent = use_permanent;
+        let len = temp_len.clamp(TEMP_LEN_MIN, TEMP_LEN_MAX);
+        if len != k.temp_len {
+            k.temp_len = len;
+            k.temp = generate_temp_password(len);
+        }
+    }
+
+    pub fn set_permanent_hash(&self, hash: Option<String>) {
+        self.inner.lock().permanent_hash = hash;
+    }
+
+    pub fn has_permanent(&self) -> bool {
+        self.inner.lock().permanent_hash.is_some()
+    }
+
+    /// The temporary password to show on screen (None when temporary passwords are disabled).
+    pub fn temp(&self) -> Option<String> {
+        let k = self.inner.lock();
+        k.use_temp.then(|| k.temp.clone())
+    }
+
+    pub fn renew_temp(&self) -> Option<String> {
+        let mut k = self.inner.lock();
+        k.temp = generate_temp_password(k.temp_len);
+        k.use_temp.then(|| k.temp.clone())
+    }
+
+    /// Passwords accepted right now.
+    pub fn credentials(&self) -> Credentials {
+        let k = self.inner.lock();
+        Credentials {
+            temp: k.use_temp.then(|| k.temp.clone()),
+            permanent_hash: if k.use_permanent {
+                k.permanent_hash.clone()
+            } else {
+                None
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthOutcome {
-    Ok,
+    Ok {
+        kind: PasswordKind,
+    },
     /// Wrong password; `attempts_left` before the viewer gets blocked.
     Denied {
         attempts_left: u32,
@@ -39,7 +192,7 @@ pub enum AuthOutcome {
     Blocked {
         remaining: Duration,
     },
-    /// No password configured on this host.
+    /// No password is accepted on this host.
     NotConfigured,
 }
 
@@ -49,7 +202,7 @@ struct Entry {
     blocked_until: Option<Instant>,
 }
 
-/// Tracks failed unattended logins per viewer device id. Shared across sessions.
+/// Tracks failed password attempts per viewer device id. Shared across sessions.
 #[derive(Default)]
 pub struct AuthGuard {
     entries: Mutex<HashMap<String, Entry>>,
@@ -72,34 +225,34 @@ impl AuthGuard {
             .map(|until| until - now)
     }
 
-    pub fn check(&self, viewer_id: &str, hash: Option<&str>, password: &str) -> AuthOutcome {
-        self.check_at(viewer_id, hash, password, Instant::now())
+    pub fn check(&self, viewer_id: &str, creds: &Credentials, password: &str) -> AuthOutcome {
+        self.check_at(viewer_id, creds, password, Instant::now())
     }
 
     pub(crate) fn check_at(
         &self,
         viewer_id: &str,
-        hash: Option<&str>,
+        creds: &Credentials,
         password: &str,
         now: Instant,
     ) -> AuthOutcome {
         if let Some(remaining) = self.blocked_remaining_at(viewer_id, now) {
             return AuthOutcome::Blocked { remaining };
         }
-        let Some(hash) = hash else {
+        if creds.is_empty() {
             return AuthOutcome::NotConfigured;
-        };
+        }
         // Verification runs outside the lock (Argon2 is intentionally slow).
-        let ok = verify_password(hash, password);
+        let ok = creds.verify(password);
         let mut map = self.entries.lock();
         let e = map.entry(viewer_id.to_string()).or_default();
         if e.blocked_until.is_some_and(|u| u <= now) {
             e.blocked_until = None;
             e.failures = 0;
         }
-        if ok {
+        if let Some(kind) = ok {
             e.failures = 0;
-            return AuthOutcome::Ok;
+            return AuthOutcome::Ok { kind };
         }
         e.failures += 1;
         if e.failures >= MAX_FAILURES {
@@ -128,41 +281,91 @@ mod tests {
         assert!(!verify_password("garbage", "x"));
     }
 
+    fn perm(h: &str) -> Credentials {
+        Credentials {
+            temp: None,
+            permanent_hash: Some(h.to_string()),
+        }
+    }
+    const OK_PERM: AuthOutcome = AuthOutcome::Ok {
+        kind: PasswordKind::Permanent,
+    };
+
+    #[test]
+    fn temp_password_shape_and_randomness() {
+        let a = generate_temp_password(8);
+        assert_eq!(a.len(), 8);
+        assert!(a.bytes().all(|c| TEMP_ALPHABET.contains(&c)));
+        assert_eq!(generate_temp_password(2).len(), TEMP_LEN_MIN);
+        assert_eq!(generate_temp_password(99).len(), TEMP_LEN_MAX);
+        let many: std::collections::HashSet<String> =
+            (0..200).map(|_| generate_temp_password(8)).collect();
+        assert_eq!(many.len(), 200);
+    }
+
+    #[test]
+    fn access_keys_policy_and_renewal() {
+        let k = AccessKeys::new(8);
+        let t1 = k.temp().unwrap();
+        let c = k.credentials();
+        assert_eq!(c.verify(&t1), Some(PasswordKind::Temporary));
+        assert_eq!(c.verify(&format!(" {t1} ")), Some(PasswordKind::Temporary));
+        assert_eq!(c.verify("nope"), None);
+        assert_eq!(c.verify(""), None);
+        let t2 = k.renew_temp().unwrap();
+        assert_ne!(t1, t2);
+        assert_eq!(k.credentials().verify(&t1), None);
+
+        k.set_permanent_hash(Some(hash_password("permanente-123").unwrap()));
+        assert_eq!(
+            k.credentials().verify("permanente-123"),
+            Some(PasswordKind::Permanent)
+        );
+        // permanent only: the temporary password is neither shown nor accepted
+        k.configure(false, true, 8);
+        assert!(k.temp().is_none());
+        assert_eq!(k.credentials().verify(&t2), None);
+        assert!(k.credentials().verify("permanente-123").is_some());
+        // temporary only
+        k.configure(true, false, 8);
+        assert_eq!(k.credentials().verify("permanente-123"), None);
+        // nothing accepted
+        k.configure(false, false, 8);
+        assert!(k.credentials().is_empty());
+        // changing the length renews it
+        k.configure(true, false, 10);
+        assert_eq!(k.temp().unwrap().len(), 10);
+    }
+
     #[test]
     fn lockout_after_five_failures_and_expiry() {
         let g = AuthGuard::new();
-        let h = hash_password("s3cret-pass").unwrap();
+        let h = perm(&hash_password("s3cret-pass").unwrap());
         let t0 = Instant::now();
         for left in (1..MAX_FAILURES).rev() {
             assert_eq!(
-                g.check_at("v1", Some(&h), "bad", t0),
+                g.check_at("v1", &h, "bad", t0),
                 AuthOutcome::Denied {
                     attempts_left: left
                 }
             );
         }
         assert!(matches!(
-            g.check_at("v1", Some(&h), "bad", t0),
+            g.check_at("v1", &h, "bad", t0),
             AuthOutcome::Blocked { .. }
         ));
         // even the right password is refused while blocked
         assert!(matches!(
-            g.check_at("v1", Some(&h), "s3cret-pass", t0),
+            g.check_at("v1", &h, "s3cret-pass", t0),
             AuthOutcome::Blocked { .. }
         ));
         // other viewers are unaffected
-        assert_eq!(
-            g.check_at("v2", Some(&h), "s3cret-pass", t0),
-            AuthOutcome::Ok
-        );
+        assert_eq!(g.check_at("v2", &h, "s3cret-pass", t0), OK_PERM);
         // after the block expires the viewer may try again
         let later = t0 + BLOCK_FOR + Duration::from_secs(1);
+        assert_eq!(g.check_at("v1", &h, "s3cret-pass", later), OK_PERM);
         assert_eq!(
-            g.check_at("v1", Some(&h), "s3cret-pass", later),
-            AuthOutcome::Ok
-        );
-        assert_eq!(
-            g.check_at("v1", None, "x", later),
+            g.check_at("v1", &Credentials::default(), "x", later),
             AuthOutcome::NotConfigured
         );
     }
@@ -170,13 +373,13 @@ mod tests {
     #[test]
     fn success_resets_failures() {
         let g = AuthGuard::new();
-        let h = hash_password("pw-123456").unwrap();
+        let h = perm(&hash_password("pw-123456").unwrap());
         let t = Instant::now();
-        g.check_at("v", Some(&h), "x", t);
-        g.check_at("v", Some(&h), "x", t);
-        assert_eq!(g.check_at("v", Some(&h), "pw-123456", t), AuthOutcome::Ok);
+        g.check_at("v", &h, "x", t);
+        g.check_at("v", &h, "x", t);
+        assert_eq!(g.check_at("v", &h, "pw-123456", t), OK_PERM);
         assert_eq!(
-            g.check_at("v", Some(&h), "x", t),
+            g.check_at("v", &h, "x", t),
             AuthOutcome::Denied { attempts_left: 4 }
         );
     }

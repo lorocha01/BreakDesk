@@ -1,5 +1,5 @@
 @echo off
-title Servidor Nexo
+title Servidor BreakDesk
 cd /d "%~dp0"
 "%~dp0node\node.exe" "%~dp0iniciar.mjs"
 echo.

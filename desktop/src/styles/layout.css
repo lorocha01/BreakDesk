@@ -13,6 +13,9 @@
   font-weight: 720;
   letter-spacing: -0.03em;
 }
+.logo-word-accent {
+  color: var(--brand);
+}
 
 .splash {
   height: 100%;
@@ -26,7 +29,7 @@
   border-radius: 17px;
   background: var(--brand-grad);
   animation: pop-in 600ms var(--ease) both, pulse-ring 1.8s 600ms infinite;
-  color: rgba(83, 70, 240, 0.4);
+  color: rgba(22, 89, 240, 0.4);
 }
 
 /* ---------- Shell ---------- */
@@ -221,8 +224,8 @@
   width: 300px;
   height: 300px;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 70%, rgba(18, 181, 165, 0.16), transparent 60%),
-    radial-gradient(circle at 70% 30%, rgba(106, 92, 255, 0.22), transparent 62%);
+  background: radial-gradient(circle at 30% 70%, rgba(11, 58, 168, 0.2), transparent 60%),
+    radial-gradient(circle at 70% 30%, rgba(30, 107, 255, 0.24), transparent 62%);
   filter: blur(4px);
   pointer-events: none;
 }
@@ -301,6 +304,77 @@
   width: 14px;
   height: 14px;
   color: var(--text-3);
+}
+
+/* Senha temporária */
+.pw-block {
+  position: relative;
+  margin-top: 16px;
+  padding: 12px 14px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  backdrop-filter: blur(6px);
+  animation: fade-in var(--dur-slow) var(--ease);
+}
+.pw-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.pw-value {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--brand);
+  user-select: all;
+  animation: fade-in var(--dur) var(--ease);
+}
+.pw-value.masked {
+  letter-spacing: 0.18em;
+  color: var(--text-2);
+  user-select: none;
+}
+.pw-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pw-block .field-hint {
+  margin-top: 4px;
+}
+.pw-row-note {
+  justify-content: flex-start;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.pw-row-note svg {
+  width: 16px;
+  height: 16px;
+  color: var(--brand);
+  flex: none;
+}
+.spin-once {
+  animation: spin 0.5s var(--ease);
+}
+.connect-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 14px;
+}
+.connect-hint svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
 }
 
 .connect-card {

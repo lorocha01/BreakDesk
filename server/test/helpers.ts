@@ -68,7 +68,7 @@ export async function newDevice(base: string, name = 'PC Teste'): Promise<TestDe
   const tok = await api(base, 'POST', '/api/v1/auth/device/token', {
     challengeId: ch.body.challengeId,
     deviceId: reg.body.deviceId,
-    signature: kp.sign(`nexo-auth-v1:${ch.body.nonce}:${reg.body.deviceId}`),
+    signature: kp.sign(`breakdesk-auth-v1:${ch.body.nonce}:${reg.body.deviceId}`),
   });
   if (tok.status !== 200) throw new Error(`token ${tok.status} ${JSON.stringify(tok.body)}`);
   return { deviceId: reg.body.deviceId, fingerprint: reg.body.fingerprint, ...kp, token: tok.body.token };

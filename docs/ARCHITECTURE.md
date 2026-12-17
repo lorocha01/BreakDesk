@@ -1,8 +1,8 @@
-# Nexo — Arquitetura
+# BreakDesk — Arquitetura
 
 ```
  ┌──────────────────────── Computador A (quem acessa / viewer) ───────────────────────┐
- │  App Nexo (Tauri 2)                                                               │
+ │  App BreakDesk (Tauri 2)                                                               │
  │   UI React/TS ── RTCPeerConnection do WebView2 (decodifica H.264 por hardware)    │
  │        │  ▲  data channels: control (mouse/teclado/chat) · files (arquivos)       │
  └────────┼──┼───────────────────────────────────────────────────────────────────────┘
@@ -10,16 +10,16 @@
           │  │            ② WSS sinalização (pedido → consentimento → SDP/ICE)
           ▼  │
  ┌───────────────────── Infraestrutura (VPS) ─────────────────────┐
- │ Caddy (TLS) → Nexo Server (Node/TS, Fastify + ws) → PostgreSQL │
+ │ Caddy (TLS) → BreakDesk Server (Node/TS, Fastify + ws) → PostgreSQL │
  │ coturn (STUN/TURN, credenciais efêmeras HMAC)                  │
  └────────────────────────────────────────────────────────────────┘
           ▲  │
           │  ▼        ③ Mídia + dados: WebRTC (DTLS-SRTP / SCTP-DTLS)
           │             P2P direto quando possível; relay TURN quando necessário
  ┌────────┼──┼──────────────────── Computador B (acessado / host) ────────────────────┐
- │  App Nexo (Tauri 2)                                                               │
+ │  App BreakDesk (Tauri 2)                                                               │
  │   UI React (consentimento, indicador de sessão, chat)                             │
- │   Núcleo Rust `nexo-core`: captura (xcap) → I420 → H.264 (OpenH264)               │
+ │   Núcleo Rust `breakdesk-core`: captura (xcap) → I420 → H.264 (OpenH264)               │
  │                            → webrtc-rs → rede; entrada (enigo); arquivos          │
  └────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -30,7 +30,7 @@
 |---|---|---|
 | `server/` | Node 22, TypeScript, Fastify 5, ws, pg, Argon2id, JWT | Registro de dispositivos (ID de 9 dígitos), autenticação por desafio Ed25519, contas de usuário, sinalização WebSocket, máquina de estados de sessão, credenciais TURN, histórico e auditoria |
 | `infra/` | Docker Compose, PostgreSQL 16, coturn, Caddy | Implantação em um servidor com domínio e TLS automático |
-| `core/` | Rust (`nexo-core`) | Identidade, captura de tela multi-monitor, conversão de cor, codificação H.264, WebRTC (host), injeção de entrada, transferência de arquivos, autenticação não supervisionada, auditoria local. Binário `nexo-hostd`: agente headless não supervisionado |
+| `core/` | Rust (`breakdesk-core`) | Identidade, captura de tela multi-monitor, conversão de cor, codificação H.264, WebRTC (host), injeção de entrada, transferência de arquivos, autenticação não supervisionada, auditoria local. Binário `breakdesk-hostd`: agente headless não supervisionado |
 | `desktop/src-tauri` | Rust, Tauri 2 | Shell nativo: comandos/eventos entre UI e núcleo, bandeja, janela indicadora de sessão, inicialização com o sistema, instância única, atualizador |
 | `desktop/src` | React 19, TypeScript, Vite | Interface (tela inicial, sessão remota, arquivos, chat, histórico, configurações), cliente de sinalização, viewer WebRTC, orquestração do host. Também roda em navegador comum como *web viewer* |
 
@@ -45,7 +45,7 @@
 - **Host como *offerer*.** O host controla codec, data channels e ICE restart — reconexão
   fica em um único lado.
 - **Sinalização na UI (TypeScript), mídia no Rust.** Um único cliente WebSocket no app;
-  o Rust recebe apenas SDP/ICE já verificados. O `nexo-hostd` tem seu próprio cliente
+  o Rust recebe apenas SDP/ICE já verificados. O `breakdesk-hostd` tem seu próprio cliente
   Rust porque roda sem interface.
 - **Nada de criptografia própria.** TLS 1.3 (Caddy) no transporte de sinalização; DTLS-SRTP
   e SCTP sobre DTLS (WebRTC) ponta a ponta para mídia/dados; Ed25519 (ed25519-dalek /
@@ -55,15 +55,19 @@
 
 1. Ambos os apps estão online: cada um tem token de dispositivo (desafio Ed25519) e WSS aberto.
 2. Viewer envia `connect {targetId}` → servidor cria sessão `pending` → host recebe `incoming`.
-3. Host vê o pedido (ID, nome, impressão digital da chave) e **aceita** escolhendo permissões
-   (controle, arquivos, chat) — ou recusa. Modo não supervisionado só é aceito automaticamente
-   se habilitado explicitamente, com senha definida e, opcionalmente, lista de IDs autorizados.
+3. O host aplica suas regras de acesso (Configurações → Segurança):
+   - modo **aceite na tela**: mostra o pedido (ID, nome, impressão digital) e o responsável
+     **aceita** escolhendo permissões — ou recusa → `accept {mode:'attended'}`;
+   - modos com **senha**: aceita na hora com `accept {mode:'password'}`; a sessão fica bloqueada
+     até o passo 6. No modo "senha ou aceite" o pedido também aparece na tela.
+   IDs fora da lista de autorizados (se houver) são recusados.
 4. Servidor envia `session_started` aos dois com credenciais TURN efêmeras.
 5. Viewer manda `ready`; host cria a PeerConnection, assina o SDP com sua chave Ed25519 e envia
    a oferta. Viewer verifica a assinatura com a chave do par (com *pinning* TOFU), responde
    com resposta assinada. ICE trickle → par selecionado (host/srflx = P2P, relay = TURN).
-6. No modo não supervisionado o host pede a senha pelo canal `control` (cifrado ponta a ponta —
-   o servidor nunca vê a senha) antes de enviar qualquer quadro ou aceitar entrada.
+6. No modo `password` o host pede a senha pelo canal `control` (cifrado ponta a ponta — o
+   servidor nunca vê a senha) antes de enviar qualquer quadro ou aceitar entrada. Vale a senha
+   temporária e/ou a permanente, conforme configurado, ou o aceite na tela.
 7. Host envia `hello` (monitores), começa a transmitir vídeo; viewer envia mouse/teclado.
 8. Qualquer lado encerra → `end` → servidor grava duração/motivo; host fecha a janela indicadora.
 
@@ -77,7 +81,7 @@
 
 - **Tela segura do Windows (UAC, Ctrl+Alt+Del, tela de bloqueio)** exige um serviço Windows
   rodando como SYSTEM que troca de *desktop* (`OpenInputDesktop`/`SetThreadDesktop`); o app
-  atual roda na sessão do usuário. O `nexo-hostd` é a base para esse serviço.
+  atual roda na sessão do usuário. O `breakdesk-hostd` é a base para esse serviço.
 - **Áudio** (WASAPI loopback + Opus) ainda não implementado — a configuração aparece desabilitada.
 - **Captura DXGI/Windows Graphics Capture**: hoje via `xcap`; um backend WGC aumentaria FPS em 4K.
 - **Codificação por hardware** (NVENC/QSV/AMF via Media Foundation) é um próximo passo natural.

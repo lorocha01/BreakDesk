@@ -24,7 +24,7 @@ import { platform } from '../platform';
 import { controller } from '../session/controller';
 import { forgetPeer } from '../session/trust';
 import { notify, setApp, toast, useApp } from '../store/app';
-import type { Permissions, QualityPreset, Settings } from '../net/protocol';
+import type { AccessSettings, ApprovalMode, PasswordUse, Permissions, QualityPreset, Settings } from '../net/protocol';
 import type { AccountDevice, UserInfo } from '../net/api';
 import { Avatar, Field, Segmented, Switch } from '../components/ui';
 import logoUrl from '../assets/logo.svg';
@@ -69,13 +69,23 @@ export function SettingsScreen() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const update = (patch: Partial<Settings>) => void controller.updateSettings(patch);
 
+  /** Durante a rolagem suave disparada pelo menu, o realce fica na seção clicada. */
+  const lockUntil = useRef(0);
+
   useEffect(() => {
     const root = scrollRef.current?.closest('.content');
     if (!root) return;
+    // O observer só entrega as seções que mudaram; guardamos o estado de todas.
+    const visible = new Map<Element, boolean>();
     const obs = new IntersectionObserver(
       (entries) => {
-        const vis = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (vis[0]) setActive((vis[0].target as HTMLElement).dataset.section as SectionId);
+        for (const e of entries) visible.set(e.target, e.isIntersecting);
+        if (Date.now() < lockUntil.current) return;
+        const top = [...visible]
+          .filter(([, v]) => v)
+          .map(([el]) => el as HTMLElement)
+          .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+        if (top) setActive(top.dataset.section as SectionId);
       },
       { root, rootMargin: '0px 0px -65% 0px' },
     );
@@ -85,6 +95,7 @@ export function SettingsScreen() {
 
   const go = (id: SectionId) => {
     setActive(id);
+    lockUntil.current = Date.now() + 900;
     document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -275,23 +286,109 @@ function strength(pw: string): number {
 }
 
 function SecuritySection({ settings, update }: { settings: Settings; update: (p: Partial<Settings>) => void }) {
+  const a = settings.access;
+  const canHost = platform.canHost;
+  const setAccess = (p: Partial<AccessSettings>) => update({ access: { ...a, ...p } });
+  const setPerm = (k: keyof Permissions, v: boolean) => update({ defaultPermissions: { ...settings.defaultPermissions, [k]: v } });
+  const passwordsOn = a.approvalMode !== 'click';
+
+  return (
+    <Section id="security" title={t.settings.sections.security}>
+      <Row
+        title={
+          <span className="row-title-icon">
+            <ShieldCheck /> {t.settings.approval}
+          </span>
+        }
+        hint={!canHost ? t.settings.desktopOnly : t.settings.approvalModeHints[a.approvalMode]}
+        stack
+      >
+        <Segmented<ApprovalMode>
+          block
+          value={a.approvalMode}
+          onChange={(approvalMode) => canHost && setAccess({ approvalMode })}
+          testId="setting-approval-mode"
+          options={(['both', 'password', 'click'] as const).map((v) => ({
+            value: v,
+            label: t.settings.approvalModes[v],
+            title: t.settings.approvalModeHints[v],
+          }))}
+        />
+      </Row>
+      {canHost && passwordsOn && (
+        <>
+          <Row title={t.settings.passwordUse} stack>
+            <Segmented<PasswordUse>
+              block
+              value={a.passwordUse}
+              onChange={(passwordUse) => setAccess({ passwordUse })}
+              testId="setting-password-use"
+              options={(['both', 'temporary', 'permanent'] as const).map((v) => ({ value: v, label: t.settings.passwordUses[v] }))}
+            />
+          </Row>
+          {a.passwordUse !== 'permanent' && (
+            <>
+              <Row title={t.settings.tempLength}>
+                <Segmented<number>
+                  value={a.tempLength}
+                  onChange={(tempLength) => setAccess({ tempLength })}
+                  testId="setting-temp-length"
+                  options={[6, 8, 10, 12].map((n) => ({ value: n, label: String(n), title: t.settings.tempLengthValue(n) }))}
+                />
+              </Row>
+              <Row title={t.settings.tempRotate} hint={t.settings.tempRotateHint}>
+                <Switch checked={a.tempRotate} onChange={(tempRotate) => setAccess({ tempRotate })} label={t.settings.tempRotate} testId="setting-temp-rotate" />
+              </Row>
+            </>
+          )}
+          {a.passwordUse !== 'temporary' && <PermanentPassword settings={settings} />}
+        </>
+      )}
+      <div className="set-divider" />
+      <div className="set-group-label">{t.settings.defaultPerms}</div>
+      <Row title={t.settings.permInput}>
+        <Switch checked={settings.defaultPermissions.input} onChange={(v) => setPerm('input', v)} label={t.settings.permInput} />
+      </Row>
+      <Row title={t.settings.permFiles}>
+        <Switch checked={settings.defaultPermissions.files} onChange={(v) => setPerm('files', v)} label={t.settings.permFiles} />
+      </Row>
+      <Row title={t.settings.permChat}>
+        <Switch checked={settings.defaultPermissions.chat} onChange={(v) => setPerm('chat', v)} label={t.settings.permChat} />
+      </Row>
+      <div className="set-divider" />
+      <Row title={t.settings.trustedKeys} hint={t.settings.trustedKeysHint} stack>
+        <TrustedKeys settings={settings} />
+      </Row>
+    </Section>
+  );
+}
+
+/** Senha permanente: o núcleo Rust guarda só o hash Argon2id (secrets.json); o texto nunca é persistido. */
+function PermanentPassword({ settings }: { settings: Settings }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const u = settings.unattended;
-  const canHost = platform.canHost;
+  const has = settings.access.hasPermanentPassword;
   const s = strength(pw);
-  const err = pw && pw.length < 8 ? t.settings.passwordTooShort : pw2 && pw !== pw2 ? t.settings.passwordMismatch : null;
-  const setPerm = (k: keyof Permissions, v: boolean) => update({ defaultPermissions: { ...settings.defaultPermissions, [k]: v } });
-
+  const err =
+    pw && pw.length < 8
+      ? t.settings.passwordTooShort
+      : pw && pw.trim() !== pw
+        ? t.settings.passwordSpaces
+        : pw2 && pw !== pw2
+          ? t.settings.passwordMismatch
+          : null;
+  const refresh = async () => {
+    const fresh = await platform.loadSettings();
+    setApp((st) => ({ settings: { ...st.settings, access: { ...st.settings.access, hasPermanentPassword: fresh.access.hasPermanentPassword } } }));
+  };
   const savePw = async () => {
     if (err || pw.length < 8 || pw !== pw2) return;
     setBusy(true);
     try {
-      await platform.setUnattendedPassword(pw);
-      const fresh = await platform.loadSettings();
-      setApp((st) => ({ settings: { ...st.settings, unattended: fresh.unattended } }));
+      await platform.setPermanentPassword(pw);
+      await refresh();
       setPw('');
       setPw2('');
       setEditing(false);
@@ -305,8 +402,8 @@ function SecuritySection({ settings, update }: { settings: Settings; update: (p:
   const removePw = async () => {
     setBusy(true);
     try {
-      await platform.clearUnattendedPassword();
-      update({ unattended: { ...u, enabled: false, hasPassword: false } });
+      await platform.clearPermanentPassword();
+      await refresh();
       toast('info', t.settings.passwordRemoved);
     } catch (e) {
       notify('error', t.errors.generic, String(e));
@@ -314,85 +411,78 @@ function SecuritySection({ settings, update }: { settings: Settings; update: (p:
       setBusy(false);
     }
   };
-
   return (
-    <Section id="security" title={t.settings.sections.security}>
-      <div className="set-group-label">{t.settings.defaultPerms}</div>
-      <Row title={t.settings.permInput}>
-        <Switch checked={settings.defaultPermissions.input} onChange={(v) => setPerm('input', v)} label={t.settings.permInput} />
-      </Row>
-      <Row title={t.settings.permFiles}>
-        <Switch checked={settings.defaultPermissions.files} onChange={(v) => setPerm('files', v)} label={t.settings.permFiles} />
-      </Row>
-      <Row title={t.settings.permChat}>
-        <Switch checked={settings.defaultPermissions.chat} onChange={(v) => setPerm('chat', v)} label={t.settings.permChat} />
-      </Row>
-      <div className="set-divider" />
-      <Row
-        title={
-          <span className="row-title-icon">
-            <KeyRound /> {t.settings.unattended}
+    <Row
+      title={
+        <span className="row-title-icon">
+          <KeyRound /> {t.settings.permanentPassword}
+        </span>
+      }
+      hint={t.settings.permanentPasswordHint}
+      stack
+    >
+      <div className="pw-box">
+        <div className="pw-status">
+          <span className={`badge ${has ? 'success' : ''}`} data-testid="permanent-password-status">
+            {has ? t.settings.passwordSet : t.settings.passwordNotSet}
           </span>
-        }
-        hint={!canHost ? t.settings.desktopOnly : u.hasPassword ? t.settings.unattendedHint : t.settings.unattendedNeedsPassword}
-      >
-        <Switch
-          checked={u.enabled}
-          disabled={!canHost || !u.hasPassword}
-          onChange={(enabled) => update({ unattended: { ...u, enabled } })}
-          label={t.settings.unattended}
-          testId="setting-unattended"
-        />
-      </Row>
-      {canHost && (
-        <div className="pw-box">
-          <div className="pw-status">
-            <span className={`badge ${u.hasPassword ? 'success' : ''}`}>
-              {u.hasPassword ? t.settings.passwordSet : t.settings.passwordNotSet}
-            </span>
-            <span style={{ flex: 1 }} />
-            {!editing && (
-              <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
-                {u.hasPassword ? t.settings.changePassword : t.settings.setPassword}
-              </button>
-            )}
-            {!editing && u.hasPassword && (
-              <button className="btn btn-danger-soft btn-sm" onClick={removePw} disabled={busy}>
-                {t.settings.removePassword}
-              </button>
-            )}
-          </div>
-          {editing && (
-            <div className="pw-form">
-              <Field label={t.settings.newPassword}>
-                <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
-              </Field>
-              <div className={`strength s${s}`}>
-                {[0, 1, 2, 3].map((i) => (
-                  <span key={i} className={i < s ? 'on' : ''} />
-                ))}
-                <em>{pw ? t.settings.strength[s] : ''}</em>
-              </div>
-              <Field label={t.settings.confirmPassword} error={err}>
-                <input className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
-              </Field>
-              <div className="pw-actions">
-                <button className="btn btn-ghost" onClick={() => (setEditing(false), setPw(''), setPw2(''))}>
-                  {t.common.cancel}
-                </button>
-                <button className="btn btn-primary" onClick={savePw} disabled={busy || !!err || pw.length < 8 || pw !== pw2}>
-                  {t.common.save}
-                </button>
-              </div>
-            </div>
+          <span style={{ flex: 1 }} />
+          {!editing && (
+            <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)} data-testid="permanent-password-edit">
+              {has ? t.settings.changePassword : t.settings.setPassword}
+            </button>
+          )}
+          {!editing && has && (
+            <button className="btn btn-danger-soft btn-sm" onClick={removePw} disabled={busy}>
+              {t.settings.removePassword}
+            </button>
           )}
         </div>
-      )}
-      <div className="set-divider" />
-      <Row title={t.settings.trustedKeys} hint={t.settings.trustedKeysHint} stack>
-        <TrustedKeys settings={settings} />
-      </Row>
-    </Section>
+        {editing && (
+          <div className="pw-form">
+            <Field label={t.settings.newPassword}>
+              <input
+                className="input"
+                type="password"
+                value={pw}
+                onChange={(e) => setPw(e.target.value)}
+                autoComplete="new-password"
+                data-testid="permanent-password-new"
+              />
+            </Field>
+            <div className={`strength s${s}`}>
+              {[0, 1, 2, 3].map((i) => (
+                <span key={i} className={i < s ? 'on' : ''} />
+              ))}
+              <em>{pw ? t.settings.strength[s] : ''}</em>
+            </div>
+            <Field label={t.settings.confirmPassword} error={err}>
+              <input
+                className="input"
+                type="password"
+                value={pw2}
+                onChange={(e) => setPw2(e.target.value)}
+                autoComplete="new-password"
+                data-testid="permanent-password-confirm"
+              />
+            </Field>
+            <div className="pw-actions">
+              <button className="btn btn-ghost" onClick={() => (setEditing(false), setPw(''), setPw2(''))}>
+                {t.common.cancel}
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={savePw}
+                disabled={busy || !!err || pw.length < 8 || pw !== pw2}
+                data-testid="permanent-password-save"
+              >
+                {t.common.save}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Row>
   );
 }
 
@@ -422,12 +512,12 @@ function TrustedKeys({ settings }: { settings: Settings }) {
 
 function DevicesSection({ settings, update }: { settings: Settings; update: (p: Partial<Settings>) => void }) {
   const [id, setId] = useState('');
-  const ids = settings.unattended.allowedDeviceIds;
+  const ids = settings.access.allowedDeviceIds;
   const valid = isValidId(id);
   const add = () => {
     const d = digitsOnly(id);
     if (!valid || ids.includes(d)) return;
-    update({ unattended: { ...settings.unattended, allowedDeviceIds: [...ids, d] } });
+    update({ access: { ...settings.access, allowedDeviceIds: [...ids, d] } });
     setId('');
   };
   return (
@@ -453,7 +543,7 @@ function DevicesSection({ settings, update }: { settings: Settings; update: (p: 
                 {formatId(d)}
                 <button
                   aria-label={`Remover ${d}`}
-                  onClick={() => update({ unattended: { ...settings.unattended, allowedDeviceIds: ids.filter((x) => x !== d) } })}
+                  onClick={() => update({ access: { ...settings.access, allowedDeviceIds: ids.filter((x) => x !== d) } })}
                 >
                   <X />
                 </button>
@@ -466,7 +556,7 @@ function DevicesSection({ settings, update }: { settings: Settings; update: (p: 
   );
 }
 
-const USER_TOKEN_KEY = 'nexo.userToken.v1';
+const USER_TOKEN_KEY = 'breakdesk.userToken.v1';
 
 function AccountSection() {
   const [user, setUser] = useState<UserInfo | null>(null);

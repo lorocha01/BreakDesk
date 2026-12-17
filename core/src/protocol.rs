@@ -23,8 +23,12 @@ impl Default for Permissions {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionMode {
+    /// The owner clicked "Aceitar" before the connection: authorized from the start.
     Attended,
-    Unattended,
+    /// Accepted automatically by the host; the viewer must prove a password over the
+    /// encrypted channel (or the owner approves with a click, when allowed).
+    #[serde(alias = "unattended")]
+    Password,
 }
 
 /// ICE server as delivered by the signaling server (`urls` may be a string or a list).
@@ -188,8 +192,9 @@ fn default_fps() -> u32 {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "t")]
 pub enum ControlOut {
+    /// `methods`: `"password"` and/or `"click"` (the owner may approve on screen).
     #[serde(rename = "auth_required")]
-    AuthRequired,
+    AuthRequired { methods: Vec<String> },
     #[serde(rename = "auth_result", rename_all = "camelCase")]
     AuthResult {
         ok: bool,
@@ -197,6 +202,9 @@ pub enum ControlOut {
         reason: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         attempts_left: Option<u32>,
+        /// How access was granted: `"password"` or `"click"`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        method: Option<String>,
     },
     #[serde(rename = "hello", rename_all = "camelCase")]
     Hello {
@@ -279,11 +287,23 @@ mod tests {
             ok: false,
             reason: Some("bad_password".into()),
             attempts_left: Some(3),
+            method: None,
         })
         .unwrap();
         assert_eq!(
             s,
             r#"{"t":"auth_result","ok":false,"reason":"bad_password","attemptsLeft":3}"#
+        );
+        let s = serde_json::to_string(&ControlOut::AuthRequired {
+            methods: vec!["password".into(), "click".into()],
+        })
+        .unwrap();
+        assert_eq!(s, r#"{"t":"auth_required","methods":["password","click"]}"#);
+        let m: SessionMode = serde_json::from_str(r#""unattended""#).unwrap();
+        assert_eq!(m, SessionMode::Password);
+        assert_eq!(
+            serde_json::to_string(&SessionMode::Password).unwrap(),
+            r#""password""#
         );
         let s = serde_json::to_string(&ControlOut::Stats {
             fps: 30.0,

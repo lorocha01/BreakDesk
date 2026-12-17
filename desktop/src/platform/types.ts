@@ -16,6 +16,8 @@ export interface DiscoveredServer {
 export interface DeviceInfo {
   hostname: string;
   os: string;
+  /** Usuário logado no sistema (vazio quando indisponível, ex.: navegador). */
+  osUser?: string;
   appVersion: string;
 }
 
@@ -35,7 +37,7 @@ export interface UpdateInfo {
 
 export interface HostStartArgs {
   sessionId: string;
-  mode: 'attended' | 'unattended';
+  mode: 'attended' | 'password';
   iceServers: unknown[];
   permissions: Permissions;
   viewer: { deviceId: string; name: string };
@@ -55,6 +57,8 @@ export interface HostApi {
   signal(sessionId: string, data: unknown): Promise<void>;
   sendChat(sessionId: string, text: string): Promise<void>;
   setPermissions(sessionId: string, permissions: Permissions): Promise<void>;
+  /** O dono aprovou a conexão na tela (modo de aprovação "senha ou clique"). */
+  approve(sessionId: string, permissions: Permissions): Promise<void>;
   stop(sessionId: string, reason: string): Promise<void>;
   listen(event: HostEventName, cb: (payload: any) => void): Promise<() => void>;
 }
@@ -66,14 +70,19 @@ export interface Platform {
   sign(message: string): Promise<string>;
   verify(publicKey: string, message: string, signature: string): Promise<boolean>;
   deviceInfo(): Promise<DeviceInfo>;
-  /** Procura servidores Nexo na rede local (apenas desktop; web devolve []). */
+  /** Procura servidores BreakDesk na rede local (apenas desktop; web devolve []). */
   discoverServers(timeoutMs?: number): Promise<DiscoveredServer[]>;
-  /** Grava no log do app (desktop: %APPDATA%\\br.com.nexo.remote\\nexo.log). */
+  /** Grava no log do app (desktop: %APPDATA%\\br.com.breakdesk.app\\breakdesk.log). */
   log?(level: 'info' | 'warn' | 'error', message: string): void;
   loadSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
-  setUnattendedPassword(password: string): Promise<void>;
-  clearUnattendedPassword(): Promise<void>;
+  setPermanentPassword(password: string): Promise<void>;
+  clearPermanentPassword(): Promise<void>;
+  /** Senha temporária atual (somente em memória no app; null = desativada ou indisponível). */
+  tempPassword(): Promise<string | null>;
+  renewTempPassword(): Promise<string | null>;
+  /** Avisa quando a senha temporária é renovada pelo app (fim de sessão, bloqueio). */
+  onTempPassword(cb: (password: string | null) => void): Promise<() => void>;
   monitors(): Promise<Monitor[]>;
   /** Ask the user where downloads go. null = cancelled. Web returns '' (browser downloads). */
   pickDownloadDir(): Promise<string | null>;

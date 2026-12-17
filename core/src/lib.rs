@@ -1,5 +1,5 @@
-//! Nexo core: device identity, screen capture, H.264 encoding, input injection and the
-//! WebRTC host engine. Used by the Tauri desktop app and by the headless `nexo-hostd` agent.
+//! BreakDesk core: device identity, screen capture, H.264 encoding, input injection and the
+//! WebRTC host engine. Used by the Tauri desktop app and by the headless `breakdesk-hostd` agent.
 
 pub mod auth;
 pub mod capture;
@@ -26,6 +26,19 @@ pub fn os_name() -> String {
 }
 
 /// Best-effort host name.
+/// Usuário logado no sistema operacional (informativo: aparece no painel de dispositivos).
+pub fn os_user() -> String {
+    for var in ["USERNAME", "USER", "LOGNAME"] {
+        if let Ok(v) = std::env::var(var) {
+            let v = v.trim();
+            if !v.is_empty() {
+                return v.chars().take(80).collect();
+            }
+        }
+    }
+    String::new()
+}
+
 pub fn hostname() -> String {
     for var in ["COMPUTERNAME", "HOSTNAME"] {
         if let Ok(v) = std::env::var(var) {

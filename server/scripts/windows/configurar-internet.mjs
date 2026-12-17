@@ -1,5 +1,5 @@
-// Assistente: libera o acesso ao servidor Nexo pela internet (PC como servidor, sem VPS).
-// Guarda a configuração em %LOCALAPPDATA%\Nexo\Servidor\config.json.
+// Assistente: libera o acesso ao servidor BreakDesk pela internet (PC como servidor, sem VPS).
+// Guarda a configuração em %LOCALAPPDATA%\BreakDesk\Servidor\config.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
@@ -9,9 +9,9 @@ import { duckdns, publicUrlOf } from './internet.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDir =
-  process.env.NEXO_DATA_DIR ||
+  process.env.BREAKDESK_DATA_DIR ||
   (process.platform === 'win32' && process.env.LOCALAPPDATA
-    ? path.join(process.env.LOCALAPPDATA, 'Nexo', 'Servidor')
+    ? path.join(process.env.LOCALAPPDATA, 'BreakDesk', 'Servidor')
     : path.join(here, 'dados'));
 mkdirSync(dataDir, { recursive: true });
 const cfgFile = path.join(dataDir, 'config.json');
@@ -31,9 +31,9 @@ const ask = async (q, def = '') => {
 const say = (s = '') => console.log('  ' + s);
 
 console.log('');
-say('███ Nexo — acesso pela internet ███');
+say('███ BreakDesk — acesso pela internet ███');
 say();
-say('Este PC vai ser o servidor público do Nexo. Você precisa de:');
+say('Este PC vai ser o servidor público do BreakDesk. Você precisa de:');
 say('  1. Um endereço gratuito no DuckDNS: entre em https://www.duckdns.org');
 say('     (login com Google ou GitHub), crie um subdomínio e copie o "token".');
 say('  2. Acesso ao roteador desta rede, para encaminhar uma porta para este PC.');
@@ -49,7 +49,7 @@ if (sub.toLowerCase() === 'desligar') {
   delete cfg.httpsPort;
   writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
   say();
-  say('Acesso pela internet desligado. Feche e abra o "Servidor Nexo" para aplicar.');
+  say('Acesso pela internet desligado. Feche e abra o "Servidor BreakDesk" para aplicar.');
   rl.close();
   process.exit(0);
 }
@@ -99,7 +99,7 @@ say('Se forem diferentes (ou o WAN começar com 100.64 a 100.127), peça ao prov
 if (cgnat) say('>>> O IP detectado parece ser CGNAT. Fale com o provedor antes de continuar. <<<');
 say();
 say('Depois:');
-say('  1. Feche e abra o "Servidor Nexo" (na 1ª vez ele pede o certificado HTTPS, ~1 min).');
+say('  1. Feche e abra o "Servidor BreakDesk" (na 1ª vez ele pede o certificado HTTPS, ~1 min).');
 say(`  2. Teste no celular, FORA do Wi-Fi: https://${next.publicDomain}${httpsPort === 443 ? '' : ':' + httpsPort}/healthz`);
 say('     Deve aparecer {"ok":true}.');
 say(`  3. Os apps desta rede aprendem o endereço sozinhos. Fora dela, use em`);

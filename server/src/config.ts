@@ -24,6 +24,11 @@ export interface Config {
   connectPerMinute: number;
   maxPendingPerHost: number;
   registerPerHour: number;
+  /**
+   * Cadastro aberto de contas de técnico. Desligado por padrão: a primeira conta criada vira
+   * administradora e as demais são criadas por ela no painel (POST /admin/users).
+   */
+  allowSelfRegister: boolean;
   loginMaxFailures: number;
   loginWindowMs: number;
   maxMessageBytes: number;
@@ -53,7 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     env: nodeEnv,
     port: Number(env.PORT ?? 8080),
     host: env.HOST ?? '0.0.0.0',
-    databaseUrl: env.DATABASE_URL ?? 'postgres://nexo@127.0.0.1:5433/nexo',
+    databaseUrl: env.DATABASE_URL ?? 'postgres://breakdesk@127.0.0.1:5433/breakdesk',
     jwtSecret,
     turnSecret: env.TURN_SECRET ?? '',
     turnUrls: list(env.TURN_URLS, []),
@@ -68,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     connectPerMinute: 10,
     maxPendingPerHost: 3,
     registerPerHour: Number(env.REGISTER_PER_HOUR ?? 20),
+    allowSelfRegister: env.ALLOW_SELF_REGISTER === 'true',
     loginMaxFailures: 5,
     loginWindowMs: 15 * 60_000,
     maxMessageBytes: 64 * 1024,

@@ -1,9 +1,9 @@
 {
-  "name": "nexo-server",
+  "name": "breakdesk-server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Nexo — servidor de identidade, autenticação e sinalização",
+  "description": "BreakDesk — servidor de identidade, autenticação e sinalização",
   "engines": {
     "node": ">=22"
   },

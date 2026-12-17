@@ -6,7 +6,7 @@ members = ["core", "desktop/src-tauri"]
 version = "0.1.0"
 edition = "2021"
 license = "Proprietary"
-authors = ["Nexo"]
+authors = ["BreakDesk"]
 
 [profile.release]
 opt-level = 3
@@ -21,7 +21,7 @@ debug = "line-tables-only"
 debug = false
 
 # Pixel conversion and video encoding must be fast even in debug builds.
-[profile.dev.package.nexo-core]
+[profile.dev.package.breakdesk-core]
 opt-level = 2
 [profile.dev.package.openh264-sys2]
 opt-level = 3

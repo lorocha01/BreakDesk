@@ -1,15 +1,15 @@
 # E-mail do Let's Encrypt é opcional; sem ele o Caddy emite o certificado do mesmo jeito.
-{$NEXO_DOMAIN} {
+{$BREAKDESK_DOMAIN} {
 	encode zstd gzip
 
-	@nexo path /api/* /ws /healthz
-	handle @nexo {
+	@breakdesk path /api/* /ws /healthz
+	handle @breakdesk {
 		# WebSocket (/ws) é encaminhado automaticamente pelo reverse_proxy.
 		reverse_proxy server:8080
 	}
 
 	handle {
-		respond "Nexo" 200
+		respond "BreakDesk" 200
 	}
 
 	header {

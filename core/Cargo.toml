@@ -1,17 +1,17 @@
 [package]
-name = "nexo-core"
+name = "breakdesk-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Nexo remote desktop core: identity, capture, H.264 encoding, input injection and WebRTC host sessions"
+description = "BreakDesk remote desktop core: identity, capture, H.264 encoding, input injection and WebRTC host sessions"
 
 [lib]
-name = "nexo_core"
+name = "breakdesk_core"
 path = "src/lib.rs"
 
 [[bin]]
-name = "nexo-hostd"
-path = "src/bin/nexo-hostd.rs"
+name = "breakdesk-hostd"
+path = "src/bin/breakdesk-hostd.rs"
 required-features = ["hostd"]
 
 [features]

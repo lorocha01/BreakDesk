@@ -1,5 +1,6 @@
 //! End-to-end test of the host engine against an in-process webrtc-rs "viewer":
-//! offer/answer + trickle ICE, unattended auth (wrong + right password), control messages,
+//! offer/answer + trickle ICE, password auth (wrong + right, temporary + permanent), on-screen
+//! approval, control messages,
 //! file upload/download/listing, chat, and — when a display is available — real H.264 RTP.
 
 use bytes::Bytes;
@@ -9,11 +10,13 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
-use nexo_core::auth::{hash_password, AuthGuard};
-use nexo_core::files::{decode_header, encode_header};
-use nexo_core::host::{ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent};
-use nexo_core::input::InputHandle;
-use nexo_core::protocol::{IceCandidate, Permissions, QualityPreset, SessionMode, SignalData};
+use breakdesk_core::auth::{hash_password, AccessKeys, AuthGuard};
+use breakdesk_core::files::{decode_header, encode_header};
+use breakdesk_core::host::{
+    ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent,
+};
+use breakdesk_core::input::InputHandle;
+use breakdesk_core::protocol::{IceCandidate, Permissions, QualityPreset, SessionMode, SignalData};
 
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
@@ -54,7 +57,7 @@ impl HostEvents for Sink {
     fn on_transfer(&self, _: &str, ev: TransferEvent) {
         let _ = self.0.send(Ev::Transfer(ev));
     }
-    fn on_auth(&self, _: &str, ok: bool, _: &str) {
+    fn on_auth(&self, _: &str, ok: bool, _: &str, _: Option<&str>) {
         let _ = self.0.send(Ev::Auth(ok));
     }
     fn on_ended(&self, _: &str, r: &str) {
@@ -82,37 +85,20 @@ async fn next_text(rx: &mut mpsc::UnboundedReceiver<DcMsg>, label: &str, t_or_op
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn unattended_session_end_to_end() {
-    let tmp = tempfile::tempdir().unwrap();
-    let recv_dir = tmp.path().join("recv");
-    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
-    let session = HostSession::start(
-        HostConfig {
-            session_id: "s-1".into(),
-            mode: SessionMode::Unattended,
-            ice_servers: vec![],
-            permissions: Permissions {
-                input: false,
-                files: true,
-                chat: true,
-            },
-            viewer_id: "111222333".into(),
-            viewer_name: "Viewer".into(),
-            host_name: "Host".into(),
-            os: "Linux".into(),
-            unattended_hash: Some(hash_password("senha-forte-123").unwrap()),
-            allowed_device_ids: vec![],
-            auth_guard: Arc::new(AuthGuard::new()),
-            receive_dir: recv_dir.clone(),
-            quality: QualityPreset::Speed,
-            fps: 15,
-            store: None,
-            input: InputHandle::spawn(),
-        },
-        Arc::new(Sink(ev_tx)),
-    );
+type ViewerConn = (
+    Arc<webrtc::peer_connection::RTCPeerConnection>,
+    Arc<RTCDataChannel>,
+    Arc<RTCDataChannel>,
+    mpsc::UnboundedReceiver<DcMsg>,
+    mpsc::UnboundedReceiver<usize>,
+);
 
+/// Creates an in-process webrtc-rs viewer, runs offer/answer + trickle ICE against the host
+/// session and returns once the `control` and `files` channels are open.
+async fn connect_viewer(
+    session: &HostSession,
+    ev_rx: &mut mpsc::UnboundedReceiver<Ev>,
+) -> ViewerConn {
     // --- viewer peer (answerer)
     let mut m = MediaEngine::default();
     m.register_default_codecs().unwrap();
@@ -127,7 +113,7 @@ async fn unattended_session_end_to_end() {
             .unwrap(),
     );
 
-    let (dc_tx, mut dc_rx) = mpsc::unbounded_channel::<DcMsg>();
+    let (dc_tx, dc_rx) = mpsc::unbounded_channel::<DcMsg>();
     let (chan_tx, mut chan_rx) = mpsc::unbounded_channel::<Arc<RTCDataChannel>>();
     viewer.on_data_channel(Box::new(move |dc: Arc<RTCDataChannel>| {
         let dc_tx = dc_tx.clone();
@@ -154,7 +140,7 @@ async fn unattended_session_end_to_end() {
             }));
         })
     }));
-    let (rtp_tx, mut rtp_rx) = mpsc::unbounded_channel::<usize>();
+    let (rtp_tx, rtp_rx) = mpsc::unbounded_channel::<usize>();
     viewer.on_track(Box::new(move |track, _, _| {
         let rtp_tx = rtp_tx.clone();
         Box::pin(async move {
@@ -232,6 +218,48 @@ async fn unattended_session_end_to_end() {
         .unwrap()
         .clone();
     let files = open.iter().find(|d| d.label() == "files").unwrap().clone();
+
+    (viewer, control, files, dc_rx, rtp_rx)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unattended_session_end_to_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let recv_dir = tmp.path().join("recv");
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = HostSession::start(
+        HostConfig {
+            session_id: "s-1".into(),
+            mode: SessionMode::Password,
+            ice_servers: vec![],
+            permissions: Permissions {
+                input: false,
+                files: true,
+                chat: true,
+            },
+            viewer_id: "111222333".into(),
+            viewer_name: "Viewer".into(),
+            host_name: "Host".into(),
+            os: "Linux".into(),
+            access: {
+                let k = AccessKeys::default();
+                k.set_permanent_hash(Some(hash_password("senha-forte-123").unwrap()));
+                Arc::new(k)
+            },
+            allow_click: false,
+            allowed_device_ids: vec![],
+            auth_guard: Arc::new(AuthGuard::new()),
+            receive_dir: recv_dir.clone(),
+            quality: QualityPreset::Speed,
+            fps: 15,
+            store: None,
+            input: InputHandle::spawn(),
+        },
+        Arc::new(Sink(ev_tx)),
+    );
+
+    let (viewer, control, files, mut dc_rx, mut rtp_rx) =
+        connect_viewer(&session, &mut ev_rx).await;
 
     next_text(&mut dc_rx, "control", "auth_required").await;
 
@@ -365,7 +393,7 @@ async fn unattended_session_end_to_end() {
             Ev::Auth(ok) => saw_auth_ok |= ok,
             Ev::Transfer(t) => {
                 saw_upload_done |=
-                    t.id == 10 && matches!(t.state, nexo_core::host::TransferState::Done)
+                    t.id == 10 && matches!(t.state, breakdesk_core::host::TransferState::Done)
             }
             _ => {}
         }
@@ -373,7 +401,7 @@ async fn unattended_session_end_to_end() {
     assert!(saw_chat && saw_auth_ok && saw_upload_done);
 
     // --- video: only verifiable when a display is present (e.g. under Xvfb)
-    if std::env::var("DISPLAY").is_ok() || std::env::var("NEXO_TEST_VIDEO").is_ok() {
+    if std::env::var("DISPLAY").is_ok() || std::env::var("BREAKDESK_TEST_VIDEO").is_ok() {
         let mut bytes = 0usize;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         while bytes < 1000 && tokio::time::Instant::now() < deadline {
@@ -397,4 +425,113 @@ async fn unattended_session_end_to_end() {
     assert_eq!(bye["reason"], "test_done");
     assert!(session.is_closed());
     let _ = viewer.close().await;
+}
+
+fn password_session(
+    id: &str,
+    access: Arc<AccessKeys>,
+    allow_click: bool,
+    ev_tx: mpsc::UnboundedSender<Ev>,
+) -> HostSession {
+    HostSession::start(
+        HostConfig {
+            session_id: id.into(),
+            mode: SessionMode::Password,
+            ice_servers: vec![],
+            permissions: Permissions::default(),
+            viewer_id: "444555666".into(),
+            viewer_name: "Viewer".into(),
+            host_name: "Host".into(),
+            os: "Linux".into(),
+            access,
+            allow_click,
+            allowed_device_ids: vec![],
+            auth_guard: Arc::new(AuthGuard::new()),
+            receive_dir: std::env::temp_dir(),
+            quality: QualityPreset::Speed,
+            fps: 15,
+            store: None,
+            input: InputHandle::spawn(),
+        },
+        Arc::new(Sink(ev_tx)),
+    )
+}
+
+/// The temporary password (memory only) unlocks the session; a renewed one replaces it at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn temporary_password_session() {
+    let access = Arc::new(AccessKeys::new(8));
+    let old = access.temp().unwrap();
+    let current = access.renew_temp().unwrap();
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = password_session("s-temp", access.clone(), false, ev_tx);
+    let (_viewer, control, _files, mut dc_rx, _rtp) = connect_viewer(&session, &mut ev_rx).await;
+
+    let req = next_text(&mut dc_rx, "control", "auth_required").await;
+    assert_eq!(req["methods"], json!(["password"]));
+
+    control
+        .send_text(json!({"t":"auth","password": old}).to_string())
+        .await
+        .unwrap();
+    let r = next_text(&mut dc_rx, "control", "auth_result").await;
+    assert_eq!(r["ok"], false, "a renewed-away password must not work");
+
+    control
+        .send_text(json!({"t":"auth","password": current}).to_string())
+        .await
+        .unwrap();
+    let r = next_text(&mut dc_rx, "control", "auth_result").await;
+    assert_eq!(r["ok"], true);
+    assert_eq!(r["method"], "password");
+    next_text(&mut dc_rx, "control", "hello").await;
+    session.stop("test").await;
+}
+
+/// "Senha ou aceite": the owner approves on screen while the viewer is asked for a password.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn approval_on_screen_session() {
+    let access = Arc::new(AccessKeys::new(8));
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = password_session("s-click", access, true, ev_tx);
+    let (_viewer, control, _files, mut dc_rx, _rtp) = connect_viewer(&session, &mut ev_rx).await;
+
+    let req = next_text(&mut dc_rx, "control", "auth_required").await;
+    assert_eq!(req["methods"], json!(["password", "click"]));
+    assert!(!session.is_authorized());
+
+    // a wrong password does not end the session; the owner can still approve
+    control
+        .send_text(json!({"t":"auth","password":"errada"}).to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        next_text(&mut dc_rx, "control", "auth_result").await["ok"],
+        false
+    );
+
+    let perms = Permissions {
+        input: false,
+        files: false,
+        chat: true,
+    };
+    session.approve(perms).await.unwrap();
+    let r = next_text(&mut dc_rx, "control", "auth_result").await;
+    assert_eq!(r["ok"], true);
+    assert_eq!(r["method"], "click");
+    let hello = next_text(&mut dc_rx, "control", "hello").await;
+    assert_eq!(hello["permissions"]["input"], false);
+    assert_eq!(hello["permissions"]["chat"], true);
+    assert!(session.is_authorized());
+    session.stop("test").await;
+}
+
+/// Without `allow_click` the owner cannot approve on screen (approval mode "somente senha").
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn approval_refused_when_not_allowed() {
+    let (ev_tx, _ev_rx) = mpsc::unbounded_channel();
+    let session = password_session("s-noclick", Arc::new(AccessKeys::new(8)), false, ev_tx);
+    assert!(session.approve(Permissions::default()).await.is_err());
+    assert!(!session.is_authorized());
+    session.stop("test").await;
 }

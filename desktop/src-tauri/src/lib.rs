@@ -1,9 +1,9 @@
-//! Nexo desktop shell (Tauri 2): wires the UI to `nexo-core` (PROTOCOL.md §5).
+//! BreakDesk desktop shell (Tauri 2): wires the UI to `breakdesk-core` (PROTOCOL.md §5).
 
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,16 +14,18 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent, W
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_opener::OpenerExt;
 
-use nexo_core::auth::{hash_password, AuthGuard};
-use nexo_core::host::{ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent};
-use nexo_core::identity::{self, Identity};
-use nexo_core::input::InputHandle;
-use nexo_core::protocol::{
+use breakdesk_core::auth::{hash_password, AccessKeys, AuthGuard};
+use breakdesk_core::host::{
+    ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent,
+};
+use breakdesk_core::identity::{self, Identity};
+use breakdesk_core::input::InputHandle;
+use breakdesk_core::protocol::{
     IceCandidate, IceServer, MonitorInfo, Permissions, SessionMode, SignalData,
 };
-use nexo_core::settings::{AuditEvent, Secrets, Settings, Store};
+use breakdesk_core::settings::{ApprovalMode, AuditEvent, Secrets, Settings, Store};
 
-const TRAY_ID: &str = "nexo-tray";
+const TRAY_ID: &str = "breakdesk-tray";
 
 struct DlFile {
     file: std::fs::File,
@@ -34,6 +36,10 @@ pub struct AppState {
     identity: Arc<Identity>,
     store: Arc<Store>,
     guard: Arc<AuthGuard>,
+    /// Temporary (memory only) and permanent access passwords.
+    access: Arc<AccessKeys>,
+    /// Sessions authenticated with the temporary password (renewed when they end).
+    temp_used: Mutex<HashSet<String>>,
     input: InputHandle,
     sessions: tokio::sync::Mutex<HashMap<String, HostSession>>,
     downloads: Mutex<HashMap<(u32, u32), DlFile>>,
@@ -71,10 +77,10 @@ impl HostEvents for TauriEvents {
             json!({"sessionId": session_id, "state": state, "detail": detail}),
         );
         let tip = match state {
-            HostState::Streaming => "Nexo — sessão remota ativa",
-            HostState::AwaitingAuth => "Nexo — aguardando autenticação",
-            HostState::Connecting | HostState::Reconnecting => "Nexo — conectando sessão…",
-            HostState::Closed => "Nexo",
+            HostState::Streaming => "BreakDesk — sessão remota ativa",
+            HostState::AwaitingAuth => "BreakDesk — aguardando autenticação",
+            HostState::Connecting | HostState::Reconnecting => "BreakDesk — conectando sessão…",
+            HostState::Closed => "BreakDesk",
         };
         if let Some(tray) = self.app.tray_by_id(TRAY_ID) {
             let _ = tray.set_tooltip(Some(tip));
@@ -91,17 +97,24 @@ impl HostEvents for TauriEvents {
         v["sessionId"] = json!(session_id);
         let _ = self.app.emit("host://transfer", v);
     }
-    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str) {
+    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str, method: Option<&str>) {
         let _ = self.app.emit(
             "host://auth",
-            json!({"sessionId": session_id, "ok": ok, "viewerId": viewer_id}),
+            json!({"sessionId": session_id, "ok": ok, "viewerId": viewer_id, "method": method}),
         );
+        if ok && method == Some("temporary") {
+            let state = self.app.state::<AppState>();
+            state.temp_used.lock().insert(session_id.to_string());
+        }
     }
     fn on_ended(&self, session_id: &str, reason: &str) {
         let _ = self.app.emit(
             "host://ended",
             json!({"sessionId": session_id, "reason": reason}),
         );
+        // A viewer was blocked for guessing: the current temporary password is burned.
+        let force = reason == "auth_blocked";
+        session_finished(&self.app, session_id, force);
         let app = self.app.clone();
         let sid = session_id.to_string();
         tauri::async_runtime::spawn(async move {
@@ -116,6 +129,32 @@ impl HostEvents for TauriEvents {
             }
         });
     }
+}
+
+/// Renews the temporary password when a session that used it ends (if `tempRotate`), or
+/// unconditionally when `force`, and tells the UI.
+fn session_finished(app: &AppHandle, session_id: &str, force: bool) {
+    let state = app.state::<AppState>();
+    let used = state.temp_used.lock().remove(session_id);
+    let rotate = state.store.load_settings().access.temp_rotate;
+    if force || (used && rotate) {
+        let pw = state.access.renew_temp();
+        state.store.audit(
+            "temp_password_renewed",
+            Some(session_id),
+            None,
+            json!({"reason": if force {"blocked"} else {"session_ended"}}),
+        );
+        let _ = app.emit("access://temp-password", json!({ "password": pw }));
+    }
+}
+
+fn apply_access(state: &AppState, s: &Settings) {
+    state.access.configure(
+        s.access.password_use.temporary(),
+        s.access.password_use.permanent(),
+        s.access.temp_length,
+    );
 }
 
 fn update_indicator(app: &AppHandle, active: bool) {
@@ -137,7 +176,7 @@ fn update_indicator(app: &AppHandle, active: bool) {
     }
     if !active {
         if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_tooltip(Some("Nexo"));
+            let _ = tray.set_tooltip(Some("BreakDesk"));
         }
     }
 }
@@ -189,10 +228,15 @@ fn identity_verify(public_key: String, message: String, signature: String) -> bo
 
 #[tauri::command]
 fn device_info() -> serde_json::Value {
-    json!({"hostname": nexo_core::hostname(), "os": nexo_core::os_name(), "appVersion": nexo_core::APP_VERSION})
+    json!({
+        "hostname": breakdesk_core::hostname(),
+        "os": breakdesk_core::os_name(),
+        "osUser": breakdesk_core::os_user(),
+        "appVersion": breakdesk_core::APP_VERSION,
+    })
 }
 
-/// Grava uma linha no log do app (<app config>/nexo.log), com rotação simples em 1 MiB.
+/// Grava uma linha no log do app (<app config>/breakdesk.log), com rotação simples em 1 MiB.
 #[tauri::command]
 fn app_log(app: AppHandle, level: String, message: String) {
     write_log(&app, &level, &message);
@@ -200,13 +244,22 @@ fn app_log(app: AppHandle, level: String, message: String) {
 
 fn write_log(app: &AppHandle, level: &str, message: &str) {
     use std::io::Write;
-    let Ok(dir) = app.path().app_config_dir() else { return };
+    let Ok(dir) = app.path().app_config_dir() else {
+        return;
+    };
     let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join("nexo.log");
-    if std::fs::metadata(&path).map(|m| m.len() > 1 << 20).unwrap_or(false) {
-        let _ = std::fs::rename(&path, dir.join("nexo.old.log"));
+    let path = dir.join("breakdesk.log");
+    if std::fs::metadata(&path)
+        .map(|m| m.len() > 1 << 20)
+        .unwrap_or(false)
+    {
+        let _ = std::fs::rename(&path, dir.join("breakdesk.old.log"));
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -216,7 +269,7 @@ fn write_log(app: &AppHandle, level: &str, message: &str) {
     }
 }
 
-/// Procura servidores Nexo na rede local: broadcast UDP "NEXO_DISCOVER_V1" na porta 41234
+/// Procura servidores BreakDesk na rede local: broadcast UDP "BREAKDESK_DISCOVER_V1" na porta 41234
 /// (limitado + direcionado por interface + loopback) e coleta as respostas unicast.
 #[tauri::command]
 async fn discover_servers(timeout_ms: Option<u64>) -> CmdResult<Vec<serde_json::Value>> {
@@ -232,7 +285,7 @@ fn discover_blocking(timeout: std::time::Duration) -> anyhow::Result<Vec<serde_j
     const PORT: u16 = 41234;
     let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
     sock.set_broadcast(true)?;
-    let probe = b"NEXO_DISCOVER_V1";
+    let probe = b"BREAKDESK_DISCOVER_V1";
     let mut targets: Vec<Ipv4Addr> = vec![Ipv4Addr::LOCALHOST, Ipv4Addr::BROADCAST];
     if let Ok(ifaces) = if_addrs::get_if_addrs() {
         for i in ifaces {
@@ -267,17 +320,38 @@ fn discover_blocking(timeout: std::time::Duration) -> anyhow::Result<Vec<serde_j
             Ok(r) => r,
             // No Windows, a procura enviada a uma porta fechada (ex.: 127.0.0.1 sem servidor)
             // volta como WSAECONNRESET; isso não pode encerrar a escuta das respostas da rede.
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::Interrupted) => continue,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionRefused
+                        | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue
+            }
             Err(_) => break,
         };
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else { continue };
-        if v.get("nexo").and_then(|x| x.as_u64()) != Some(1) {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else {
+            continue;
+        };
+        if v.get("breakdesk").and_then(|x| x.as_u64()) != Some(1) {
             continue;
         }
-        let Some(port) = v.get("port").and_then(|x| x.as_u64()) else { continue };
-        let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let Some(port) = v.get("port").and_then(|x| x.as_u64()) else {
+            continue;
+        };
+        let id = v
+            .get("id")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
         let local = from.ip().is_loopback();
-        let host = if local { "localhost".to_string() } else { from.ip().to_string() };
+        let host = if local {
+            "localhost".to_string()
+        } else {
+            from.ip().to_string()
+        };
         let url = format!("http://{host}:{port}");
         // Só aceita endereço público https:// (anunciado pelo PC servidor com acesso pela internet).
         let public_url = v
@@ -306,7 +380,7 @@ fn discover_blocking(timeout: std::time::Duration) -> anyhow::Result<Vec<serde_j
 
 #[tauri::command]
 async fn monitors_list() -> CmdResult<Vec<MonitorInfo>> {
-    tokio::task::spawn_blocking(nexo_core::capture::list_monitors)
+    tokio::task::spawn_blocking(breakdesk_core::capture::list_monitors)
         .await
         .map_err(err)?
         .map_err(err)
@@ -338,24 +412,52 @@ fn settings_set(
             tracing::warn!("autostart: {e}");
         }
     }
-    if before.unattended != saved.unattended {
+    if before.access != saved.access {
+        apply_access(&state, &saved);
         state.store.audit(
-            "unattended_settings_changed",
+            "access_settings_changed",
             None,
             None,
-            json!({"enabled": saved.unattended.enabled, "allowed": saved.unattended.allowed_device_ids.len()}),
+            json!({
+                "approvalMode": saved.access.approval_mode,
+                "passwordUse": saved.access.password_use,
+                "tempLength": saved.access.temp_length,
+                "tempRotate": saved.access.temp_rotate,
+                "allowed": saved.access.allowed_device_ids.len(),
+            }),
         );
     }
     Ok(saved)
 }
 
+/// Temporary password currently accepted (None when disabled in the settings).
 #[tauri::command]
-async fn security_set_unattended_password(
+fn access_temp_password(state: State<'_, AppState>) -> Option<String> {
+    state.access.temp()
+}
+
+#[tauri::command]
+fn access_renew_temp_password(state: State<'_, AppState>) -> Option<String> {
+    let pw = state.access.renew_temp();
+    state.store.audit(
+        "temp_password_renewed",
+        None,
+        None,
+        json!({"reason": "user"}),
+    );
+    pw
+}
+
+#[tauri::command]
+async fn security_set_permanent_password(
     state: State<'_, AppState>,
     password: String,
 ) -> CmdResult<Settings> {
     if password.chars().count() < 8 {
         return Err("A senha deve ter pelo menos 8 caracteres".into());
+    }
+    if password.trim() != password {
+        return Err("A senha não pode começar nem terminar com espaço".into());
     }
     let hash = tokio::task::spawn_blocking(move || hash_password(&password))
         .await
@@ -364,30 +466,29 @@ async fn security_set_unattended_password(
     state
         .store
         .save_secrets(&Secrets {
-            unattended_hash: Some(hash),
+            permanent_hash: Some(hash.clone()),
         })
         .map_err(err)?;
+    state.access.set_permanent_hash(Some(hash));
     state
         .store
-        .audit("unattended_password_set", None, None, json!({}));
+        .audit("permanent_password_set", None, None, json!({}));
     Ok(state.store.load_settings())
 }
 
 #[tauri::command]
-fn security_clear_unattended_password(state: State<'_, AppState>) -> CmdResult<Settings> {
+fn security_clear_permanent_password(state: State<'_, AppState>) -> CmdResult<Settings> {
     state
         .store
         .save_secrets(&Secrets {
-            unattended_hash: None,
+            permanent_hash: None,
         })
         .map_err(err)?;
-    let mut s = state.store.load_settings();
-    s.unattended.enabled = false;
-    let s = state.store.save_settings(&s).map_err(err)?;
+    state.access.set_permanent_hash(None);
     state
         .store
-        .audit("unattended_password_cleared", None, None, json!({}));
-    Ok(s)
+        .audit("permanent_password_cleared", None, None, json!({}));
+    Ok(state.store.load_settings())
 }
 
 #[tauri::command]
@@ -430,18 +531,18 @@ async fn host_start(
     viewer: ViewerArg,
 ) -> CmdResult<()> {
     let settings = state.store.load_settings();
-    let secrets = state.store.load_secrets();
-    if mode == SessionMode::Unattended {
-        if !settings.unattended.enabled || secrets.unattended_hash.is_none() {
-            return Err("Acesso não supervisionado está desativado neste computador".into());
+    let approval = settings.access.approval_mode;
+    let allow_click = approval == ApprovalMode::Both;
+    if mode == SessionMode::Password {
+        if approval == ApprovalMode::Click {
+            return Err("Este computador só aceita conexões aprovadas na tela".into());
         }
-        let allowed = &settings.unattended.allowed_device_ids;
-        if !allowed.is_empty() && !allowed.contains(&viewer.device_id) {
-            return Err("Dispositivo não autorizado para acesso não supervisionado".into());
+        if state.access.credentials().is_empty() && !allow_click {
+            return Err("Nenhuma senha de acesso está ativa neste computador".into());
         }
     }
     let host_name = if settings.device_name.trim().is_empty() {
-        nexo_core::hostname()
+        breakdesk_core::hostname()
     } else {
         settings.device_name.clone()
     };
@@ -453,9 +554,10 @@ async fn host_start(
         viewer_id: viewer.device_id,
         viewer_name: viewer.name,
         host_name,
-        os: nexo_core::os_name(),
-        unattended_hash: secrets.unattended_hash,
-        allowed_device_ids: settings.unattended.allowed_device_ids.clone(),
+        os: breakdesk_core::os_name(),
+        access: state.access.clone(),
+        allow_click,
+        allowed_device_ids: settings.access.allowed_device_ids.clone(),
         auth_guard: state.guard.clone(),
         receive_dir: settings.receive_dir_path(),
         quality: settings.quality,
@@ -522,6 +624,20 @@ async fn host_set_permissions(
     Ok(())
 }
 
+/// The owner approved the pending connection on screen (approval mode "both").
+#[tauri::command]
+async fn host_approve(
+    state: State<'_, AppState>,
+    session_id: String,
+    permissions: Permissions,
+) -> CmdResult<()> {
+    get_session(&state, &session_id)
+        .await?
+        .approve(permissions)
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 async fn host_stop(
     app: AppHandle,
@@ -537,6 +653,7 @@ async fn host_stop(
     if let Some(s) = s {
         s.stop(reason.as_deref().unwrap_or("host_ended")).await;
     }
+    session_finished(&app, &session_id, false);
     if empty {
         update_indicator(&app, false);
     }
@@ -557,11 +674,11 @@ fn dl_open(
     if !root.is_absolute() || !root.is_dir() {
         return Err("pasta de destino inválida".into());
     }
-    let target = nexo_core::files::safe_join(&root, &rel_path).map_err(err)?;
+    let target = breakdesk_core::files::safe_join(&root, &rel_path).map_err(err)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(err)?;
     }
-    let target = nexo_core::files::unique_path(&target);
+    let target = breakdesk_core::files::unique_path(&target);
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -623,13 +740,13 @@ fn dl_abort(state: State<'_, AppState>, id: u32) {
 // ---------------------------------------------------------------- app
 
 fn build_tray(app: &tauri::App) -> tauri::Result<MenuItem<Wry>> {
-    let open = MenuItem::with_id(app, "open", "Abrir Nexo", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Abrir BreakDesk", true, None::<&str>)?;
     let end = MenuItem::with_id(app, "end", "Encerrar sessão", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&open, &end, &sep, &quit])?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Nexo")
+        .tooltip("BreakDesk")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
@@ -695,17 +812,24 @@ pub fn run() {
                 "app_started",
                 None,
                 None,
-                json!({"version": nexo_core::APP_VERSION}),
+                json!({"version": breakdesk_core::APP_VERSION}),
             );
-            app.manage(AppState {
+            let settings = store.load_settings();
+            let access = Arc::new(AccessKeys::new(settings.access.temp_length));
+            access.set_permanent_hash(store.load_secrets().permanent_hash);
+            let state = AppState {
                 identity,
                 store,
                 guard: Arc::new(AuthGuard::new()),
+                access,
+                temp_used: Mutex::new(HashSet::new()),
                 input: InputHandle::spawn(),
                 sessions: tokio::sync::Mutex::new(HashMap::new()),
                 downloads: Mutex::new(HashMap::new()),
                 end_item: Mutex::new(None),
-            });
+            };
+            apply_access(&state, &settings);
+            app.manage(state);
             // As janelas só são criadas DEPOIS de o estado existir: no Windows o WebView2
             // carrega rápido e chamaria os comandos antes do `.manage()` (corrida na inicialização).
             for cfg in app.config().app.windows.clone() {
@@ -738,8 +862,10 @@ pub fn run() {
             monitors_list,
             settings_get,
             settings_set,
-            security_set_unattended_password,
-            security_clear_unattended_password,
+            security_set_permanent_password,
+            security_clear_permanent_password,
+            access_temp_password,
+            access_renew_temp_password,
             audit_local_list,
             open_path,
             tray_update,
@@ -747,6 +873,7 @@ pub fn run() {
             host_signal,
             host_send_chat,
             host_set_permissions,
+            host_approve,
             host_stop,
             dl_open,
             dl_write,
@@ -756,5 +883,5 @@ pub fn run() {
             app_log,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Nexo");
+        .expect("error while running BreakDesk");
 }

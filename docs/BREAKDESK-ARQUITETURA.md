@@ -276,6 +276,12 @@ Cada fase termina com testes automatizados e um roteiro de teste manual entre do
 - Backend: papéis de usuário, unidades, migrações, pacote `protocol` compartilhado.
 - Remover o modo demo.
 
+> **Status (concluída):** tudo acima foi entregue, exceto o pacote `protocol` compartilhado,
+> que foi movido para a Fase 4. Ele só se paga quando houver um terceiro consumidor (o painel
+> `admin/`). Até lá os tipos ficam em `desktop/src/net/protocol.ts` e `server/src/signaling.ts`,
+> e os testes de ponta a ponta garantem que os dois continuam compatíveis. A verificação de senha no canal
+> cifrado e os modos de aprovação, previstos para a Fase 2, já entraram aqui.
+
 **Fase 2: conexão remota (consolidação)**
 - Verificação de senha no canal cifrado e modos de aprovação.
 - TURN/TLS na porta 443; métricas de rota, latência e perda.

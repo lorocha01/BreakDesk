@@ -15,7 +15,7 @@ export default async function setup(): Promise<void> {
   const db = createDb(process.env.DATABASE_URL);
   try {
     await migrate(db);
-    await db.query('TRUNCATE audit_log, sessions, devices, users RESTART IDENTITY CASCADE');
+    await db.query('TRUNCATE audit_log, sessions, devices, users, org_units RESTART IDENTITY CASCADE');
   } finally {
     await db.end();
   }

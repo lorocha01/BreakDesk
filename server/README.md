@@ -1,6 +1,6 @@
-# Nexo — Servidor
+# BreakDesk — Servidor
 
-API REST + sinalização WebSocket do Nexo (Node 22, TypeScript, Fastify 5, PostgreSQL).
+API REST + sinalização WebSocket do BreakDesk (Node 22, TypeScript, Fastify 5, PostgreSQL).
 Contrato: [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) (seções 1–3).
 
 ## Desenvolvimento
@@ -8,7 +8,7 @@ Contrato: [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) (seções 1–3).
 ```bash
 npm ci
 scripts/dev.sh            # Postgres descartável (porta 5434) + migrações + servidor em :8080 (tsx watch)
-scripts/dev.sh --detach   # em segundo plano (PID em /tmp/nexo-server.pid, log em /tmp/nexo-server.log)
+scripts/dev.sh --detach   # em segundo plano (PID em /tmp/breakdesk-server.pid, log em /tmp/breakdesk-server.log)
 ```
 
 Scripts npm: `dev`, `build`, `start`, `migrate` (dev) / `migrate:prod` (após build), `test`, `typecheck`.

@@ -27,7 +27,7 @@ async function fakeHost(page, server, opts) {
       };
       const reg = await post('/devices/register', { publicKey: pub, name: 'Fake Host', os: 'Windows 11 (fake)', appVersion: 'test' });
       const ch = await post('/auth/device/challenge', { deviceId: reg.deviceId });
-      const sig = await signEd25519(kp.secret, `nexo-auth-v1:${ch.nonce}:${reg.deviceId}`);
+      const sig = await signEd25519(kp.secret, `breakdesk-auth-v1:${ch.nonce}:${reg.deviceId}`);
       const tok = await post('/auth/device/token', { challengeId: ch.challengeId, deviceId: reg.deviceId, signature: sig });
       const H = (window.__host = { id: reg.deviceId, received: [], files: [], uploads: {}, events: [], ended: null });
       const ws = new WebSocket(`${server.replace('http', 'ws')}/ws?token=${encodeURIComponent(tok.token)}`);
@@ -40,7 +40,13 @@ async function fakeHost(page, server, opts) {
         const m = JSON.parse(ev.data);
         H.events.push(m.type);
         if (m.type === 'incoming') {
-          send({ type: 'accept', sessionId: m.sessionId, permissions: { input: true, files: true, chat: true } });
+          // O host decide o modo: com senha, a sessão é aceita na hora e liberada pela senha.
+          send({
+            type: 'accept',
+            sessionId: m.sessionId,
+            permissions: { input: true, files: true, chat: true },
+            mode: opts.password ? 'password' : 'attended',
+          });
         } else if (m.type === 'session_started') {
           session = m;
         } else if (m.type === 'session_ended') {
@@ -49,7 +55,7 @@ async function fakeHost(page, server, opts) {
           const d = m.data;
           if (d.kind === 'ready') await startPc();
           else if (d.kind === 'answer') {
-            const ok = await verifyEd25519(session.peer.publicKey, `nexo-sdp-v1:${session.sessionId}:answer:${d.sdp}`, d.sig);
+            const ok = await verifyEd25519(session.peer.publicKey, `breakdesk-sdp-v1:${session.sessionId}:answer:${d.sdp}`, d.sig);
             H.answerSigOk = ok;
             await pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
           } else if (d.kind === 'ice') {
@@ -82,7 +88,7 @@ async function fakeHost(page, server, opts) {
         filesDc = pc.createDataChannel('files');
         filesDc.binaryType = 'arraybuffer';
         control.onopen = () => {
-          if (opts.unattended) control.send(JSON.stringify({ t: 'auth_required' }));
+          if (opts.password) control.send(JSON.stringify({ t: 'auth_required', methods: ['password'] }));
           else hello();
         };
         const hello = () =>
@@ -106,7 +112,7 @@ async function fakeHost(page, server, opts) {
           if (m.t === 'chat') control.send(JSON.stringify({ t: 'chat', id: 'echo-' + m.id, text: 'eco: ' + m.text, ts: Date.now() }));
           if (m.t === 'auth') {
             if (m.password === opts.password) {
-              control.send(JSON.stringify({ t: 'auth_result', ok: true }));
+              control.send(JSON.stringify({ t: 'auth_result', ok: true, method: 'temporary' }));
               hello();
             } else control.send(JSON.stringify({ t: 'auth_result', ok: false, attemptsLeft: 4 }));
           }
@@ -139,7 +145,7 @@ async function fakeHost(page, server, opts) {
           } else if (m.op === 'put') {
             filesDc.send(JSON.stringify({ op: 'put_ok', id: m.id }));
           } else if (m.op === 'put_end') {
-            filesDc.send(JSON.stringify({ op: 'done', id: m.id, path: 'C:\\Users\\Ana\\Downloads\\Nexo\\' + m.id }));
+            filesDc.send(JSON.stringify({ op: 'done', id: m.id, path: 'C:\\Users\\Ana\\Downloads\\BreakDesk\\' + m.id }));
           } else if (m.op === 'get') {
             const data = new Uint8Array(40000).map((_, i) => 65 + (i % 26));
             filesDc.send(JSON.stringify({ op: 'get_meta', id: m.id, files: [{ fileIndex: 0, relPath: 'relatorio.txt', size: data.length }], totalSize: data.length }));
@@ -160,7 +166,7 @@ async function fakeHost(page, server, opts) {
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         const sdp = pc.localDescription.sdp;
-        const osig = await signEd25519(kp.secret, `nexo-sdp-v1:${session.sessionId}:offer:${sdp}`);
+        const osig = await signEd25519(kp.secret, `breakdesk-sdp-v1:${session.sessionId}:offer:${sdp}`);
         send({ type: 'signal', sessionId: session.sessionId, data: { kind: 'offer', sdp, sig: osig } });
       }
       await new Promise((r) => (ws.onopen = r));
@@ -181,17 +187,17 @@ async function run() {
     }
   };
 
-  for (const scenario of ['attended', 'unattended']) {
+  for (const scenario of ['attended', 'password']) {
     log('=== scenario', scenario);
     const hostCtx = await browser.newContext();
     const hostPage = await hostCtx.newPage();
     hostPage.on('pageerror', (e) => log('HOST PAGEERROR', e.message));
-    const hostId = await fakeHost(hostPage, SERVER, { unattended: scenario === 'unattended', password: 'segredo-123' });
+    const hostId = await fakeHost(hostPage, SERVER, { password: scenario === 'password' ? 'segredo-123' : null });
     log('fake host id', hostId);
 
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
     await ctx.addInitScript((server) => {
-      if (!localStorage.getItem('nexo.web.settings.v1')) localStorage.setItem('nexo.web.settings.v1', JSON.stringify({ serverUrl: server }));
+      if (!localStorage.getItem('breakdesk.web.settings.v1')) localStorage.setItem('breakdesk.web.settings.v1', JSON.stringify({ serverUrl: server }));
     }, SERVER);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => log('VIEWER PAGEERROR', e.message));
@@ -204,15 +210,16 @@ async function run() {
     check(true, 'signaling online');
 
     await page.fill('[data-testid=remote-id-input]', hostId);
-    if (scenario === 'unattended') {
-      await page.click('[data-testid=mode-toggle] button:nth-child(2)');
-      await page.fill('[data-testid=unattended-password]', 'errada');
-    }
     await page.click('[data-testid=connect-button]');
 
-    if (scenario === 'unattended') {
+    if (scenario === 'password') {
+      // Sem seletor de modo: é o host quem pede a senha pelo canal cifrado.
       await page.waitForSelector('[data-testid=password-input]', { timeout: 20000 });
-      check(true, 'auth prompt shown after wrong pre-filled password');
+      check(true, 'host asked for the password');
+      await page.fill('[data-testid=password-input]', 'errada');
+      await page.click('[data-testid=auth-submit]');
+      await page.waitForTimeout(800);
+      check(await page.isVisible('[data-testid=password-input]'), 'wrong password keeps the prompt open');
       await page.fill('[data-testid=password-input]', 'segredo-123');
       await page.click('[data-testid=auth-submit]');
     }
@@ -323,7 +330,7 @@ async function run() {
   // Rejection / not found
   {
     const ctx = await browser.newContext();
-    await ctx.addInitScript((server) => localStorage.setItem('nexo.web.settings.v1', JSON.stringify({ serverUrl: server })), SERVER);
+    await ctx.addInitScript((server) => localStorage.setItem('breakdesk.web.settings.v1', JSON.stringify({ serverUrl: server })), SERVER);
     const page = await ctx.newPage();
     await page.goto(APP);
     await page.waitForSelector('[data-testid=connection-status][data-state=online]', { timeout: 15000 });
@@ -338,7 +345,7 @@ async function run() {
   // Offline server: graceful
   {
     const ctx = await browser.newContext();
-    await ctx.addInitScript(() => localStorage.setItem('nexo.web.settings.v1', JSON.stringify({ serverUrl: 'http://127.0.0.1:9' })));
+    await ctx.addInitScript(() => localStorage.setItem('breakdesk.web.settings.v1', JSON.stringify({ serverUrl: 'http://127.0.0.1:9' })));
     const page = await ctx.newPage();
     await page.goto(APP);
     await page.waitForSelector('[data-testid=retry-server]', { timeout: 8000 });

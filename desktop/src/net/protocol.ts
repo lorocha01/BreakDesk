@@ -1,6 +1,10 @@
 // Types mirroring docs/PROTOCOL.md. Keep in sync with the spec.
 
-export type Mode = 'attended' | 'unattended';
+/** attended: o dono clicou em Aceitar antes da conexão. password: aceita automaticamente;
+ *  quem acessa prova a senha pelo canal cifrado (ou o dono aprova na tela, se permitido). */
+export type Mode = 'attended' | 'password';
+export type ApprovalMode = 'click' | 'password' | 'both';
+export type PasswordUse = 'temporary' | 'permanent' | 'both';
 export type Role = 'viewer' | 'host';
 
 export interface Permissions {
@@ -66,7 +70,7 @@ export type ServerMessage =
       target: { deviceId: string; name: string; os: string; fingerprint: string };
     }
   | { type: 'error'; reqId?: string; sessionId?: string; code: ErrorCode | string; message: string }
-  | { type: 'incoming'; sessionId: string; mode: Mode; viewer: PeerInfo }
+  | { type: 'incoming'; sessionId: string; viewer: PeerInfo }
   | ({ type: 'session_started' } & SessionStartedPayload)
   | { type: 'signal'; sessionId: string; from: string; data: SignalData }
   | { type: 'peer_status'; sessionId: string; online: boolean }
@@ -74,9 +78,9 @@ export type ServerMessage =
 
 export type ClientMessage =
   | { type: 'ping'; ts: number }
-  | { type: 'connect'; reqId: string; targetId: string; mode: Mode; viewerName: string }
+  | { type: 'connect'; reqId: string; targetId: string; viewerName: string }
   | { type: 'cancel'; sessionId: string }
-  | { type: 'accept'; sessionId: string; permissions: Permissions }
+  | { type: 'accept'; sessionId: string; mode: Mode; permissions: Permissions }
   | { type: 'reject'; sessionId: string; reason?: string }
   | { type: 'signal'; sessionId: string; data: SignalData }
   | { type: 'end'; sessionId: string; reason?: string }
@@ -114,8 +118,8 @@ export type ViewerControlMsg =
   | { t: 'chat'; id: string; text: string; ts: number };
 
 export type HostControlMsg =
-  | { t: 'auth_required' }
-  | { t: 'auth_result'; ok: boolean; reason?: string; attemptsLeft?: number }
+  | { t: 'auth_required'; methods?: Array<'password' | 'click'> }
+  | { t: 'auth_result'; ok: boolean; reason?: string; attemptsLeft?: number; method?: 'password' | 'click' }
   | {
       t: 'hello';
       hostName: string;
@@ -163,10 +167,21 @@ export interface Settings {
   fps: number;
   audioEnabled: boolean;
   defaultPermissions: Permissions;
-  unattended: { enabled: boolean; hasPassword: boolean; allowedDeviceIds: string[] };
+  access: AccessSettings;
   receiveDir: string;
   autoUpdate: boolean;
   trustedKeys: Record<string, TrustedKey>;
+}
+
+export interface AccessSettings {
+  approvalMode: ApprovalMode;
+  passwordUse: PasswordUse;
+  /** 6–12 */
+  tempLength: number;
+  tempRotate: boolean;
+  /** Somente leitura (derivado do hash guardado no computador). */
+  hasPermanentPassword: boolean;
+  allowedDeviceIds: string[];
 }
 
 export interface TrustedKey {
@@ -211,7 +226,7 @@ export interface LocalAuditRow {
 }
 
 export const DEFAULT_SERVER_URL: string =
-  (import.meta.env.VITE_NEXO_SERVER as string | undefined) || 'http://localhost:8080';
+  (import.meta.env.VITE_BREAKDESK_SERVER as string | undefined) || 'http://localhost:8080';
 
 /** Servidor público (rendezvous na internet, com TLS) — em oposição a um servidor de rede local. */
 export function isPublicServer(url: string): boolean {
@@ -228,7 +243,14 @@ export function defaultSettings(): Settings {
     fps: 30,
     audioEnabled: false,
     defaultPermissions: { input: true, files: true, chat: true },
-    unattended: { enabled: false, hasPassword: false, allowedDeviceIds: [] },
+    access: {
+      approvalMode: 'both',
+      passwordUse: 'both',
+      tempLength: 8,
+      tempRotate: true,
+      hasPermanentPassword: false,
+      allowedDeviceIds: [],
+    },
     receiveDir: '',
     autoUpdate: true,
     trustedKeys: {},
@@ -236,9 +258,9 @@ export function defaultSettings(): Settings {
 }
 
 export function sdpSigningMessage(sessionId: string, kind: 'offer' | 'answer', sdp: string): string {
-  return `nexo-sdp-v1:${sessionId}:${kind}:${sdp}`;
+  return `breakdesk-sdp-v1:${sessionId}:${kind}:${sdp}`;
 }
 
 export function authSigningMessage(nonce: string, deviceId: string): string {
-  return `nexo-auth-v1:${nonce}:${deviceId}`;
+  return `breakdesk-auth-v1:${nonce}:${deviceId}`;
 }

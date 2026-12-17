@@ -2,7 +2,7 @@
 import { Api, ApiError } from '../net/api';
 import { Signaling, wsUrlFrom } from '../net/signaling';
 import { DEFAULT_SERVER_URL, isPublicServer } from '../net/protocol';
-import type { ClientMessage, Mode, ServerMessage, SessionStartedPayload, Settings } from '../net/protocol';
+import type { ClientMessage, ServerMessage, SessionStartedPayload, Settings } from '../net/protocol';
 import type { DiscoveredServer } from '../platform/types';
 import { platform } from '../platform';
 import { t } from '../i18n';
@@ -26,6 +26,7 @@ class Controller {
   private hostname = '';
   private os = '';
   private appVersion = '';
+  private osUser = '';
 
   constructor() {
     this.api = new Api(
@@ -85,11 +86,11 @@ class Controller {
 
   private async doBoot() {
     let settings = await platform.loadSettings();
-    // Instalador gerado com servidor público (VITE_NEXO_SERVER=https://...): passa a usá-lo,
+    // Instalador gerado com servidor público (VITE_BREAKDESK_SERVER=https://...): passa a usá-lo,
     // inclusive em instalações antigas que estavam em modo rede local (http://). Só uma vez
     // por endereço, para respeitar quem escolher outro servidor depois.
     if (isPublicServer(DEFAULT_SERVER_URL)) {
-      const mark = 'nexo.publicServerApplied';
+      const mark = 'breakdesk.publicServerApplied';
       let applied: string | null = null;
       try {
         applied = localStorage.getItem(mark);
@@ -113,6 +114,10 @@ class Controller {
     try {
       const identity = await platform.identity();
       setApp({ identity });
+      if (platform.canHost) {
+        setApp({ tempPassword: await platform.tempPassword() });
+        void platform.onTempPassword((tempPassword) => setApp({ tempPassword }));
+      }
     } catch (e) {
       console.error('[boot] identity', e);
       setApp({ serverError: 'Falha ao carregar a identidade do dispositivo.' });
@@ -122,6 +127,7 @@ class Controller {
       this.hostname = info.hostname;
       this.os = info.os;
       this.appVersion = info.appVersion;
+      this.osUser = info.osUser ?? '';
     } catch {
       this.hostname = 'Computador';
       this.os = 'Desconhecido';
@@ -205,7 +211,7 @@ class Controller {
     if (!identity) return;
     setApp({ conn: 'connecting' });
     try {
-      const r = await this.api.register(identity.publicKey, this.deviceName, this.os, this.version);
+      const r = await this.api.register(identity.publicKey, this.deviceName, this.os, this.version, this.osUser);
       setApp({ deviceId: r.deviceId, serverError: null });
       platform.log?.('info', `registrado como ID ${r.deviceId} em ${this.serverUrl()}`);
       this.registerBackoff = 2000;
@@ -215,7 +221,7 @@ class Controller {
       const msg = unreachable ? t.status.serverUnreachable : (e as Error).message;
       platform.log?.('warn', `registro em ${this.serverUrl()} falhou: ${String(e)}`);
       setApp({ conn: 'offline', serverError: msg });
-      // Servidor local/LAN fora do ar: procura um servidor Nexo na rede e passa a usá-lo sozinho.
+      // Servidor local/LAN fora do ar: procura um servidor BreakDesk na rede e passa a usá-lo sozinho.
       if (unreachable && (await this.autoDiscover())) return;
       this.registerTimer = setTimeout(() => void this.registerLoop(), this.registerBackoff);
       this.registerBackoff = Math.min(this.registerBackoff * 2, 30_000);
@@ -260,6 +266,7 @@ class Controller {
     const prev = getApp().settings;
     if (patch.theme && patch.theme !== prev.theme) applyTheme(patch.theme);
     await persistSettings(patch);
+    if (patch.access && platform.canHost) setApp({ tempPassword: await platform.tempPassword() });
     if (patch.serverUrl !== undefined && patch.serverUrl !== prev.serverUrl) {
       this.effectiveUrl = null;
       setApp({ deviceId: null });
@@ -271,7 +278,8 @@ class Controller {
 
   // ---- outgoing ------------------------------------------------------------
 
-  connect(targetRaw: string, mode: Mode, password?: string): void {
+  /** Pede conexão ao ID. `password` (opcional) é enviada só pelo canal cifrado, se o outro lado pedir. */
+  connect(targetRaw: string, password?: string): void {
     const targetId = digitsOnly(targetRaw);
     const s = getApp();
     if (s.viewer || s.outgoing) return;
@@ -281,12 +289,12 @@ class Controller {
     }
     const reqId = uid();
     setApp({
-      outgoing: { reqId, targetId, mode, sessionId: null, targetName: null, status: 'sending', error: null },
-      pendingPassword: mode === 'unattended' && password ? password : null,
+      outgoing: { reqId, targetId, sessionId: null, targetName: null, status: 'sending', error: null },
+      pendingPassword: password || null,
     });
     rememberRecent({ deviceId: targetId });
-    if (!this.send({ type: 'connect', reqId, targetId, mode, viewerName: this.deviceName })) {
-      setApp({ outgoing: { reqId, targetId, mode, sessionId: null, targetName: null, status: 'error', error: t.errors.notConnected } });
+    if (!this.send({ type: 'connect', reqId, targetId, viewerName: this.deviceName })) {
+      setApp({ outgoing: { reqId, targetId, sessionId: null, targetName: null, status: 'error', error: t.errors.notConnected } });
     }
   }
 
@@ -345,6 +353,7 @@ class Controller {
         startedAt: Date.now(),
         authError: null,
         authBusy: false,
+        authMethods: [],
         peerOffline: false,
         endReason: null,
         quality: settings.quality,
@@ -407,7 +416,7 @@ class Controller {
         break;
       }
       case 'incoming':
-        this.host.onIncoming(m.sessionId, m.mode, m.viewer);
+        this.host.onIncoming(m.sessionId, m.viewer);
         break;
       case 'session_started': {
         const { type: _ignored, ...payload } = m;

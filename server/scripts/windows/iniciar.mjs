@@ -1,4 +1,4 @@
-// Inicializador do servidor Nexo para Windows (pacote portátil).
+// Inicializador do servidor BreakDesk para Windows (pacote portátil).
 // - Banco PostgreSQL embutido (PGlite) em .\dados\db — nada para instalar.
 // - Gera e guarda um JWT_SECRET forte em .\dados\config.json na primeira execução.
 // - Mostra os endereços que os apps devem usar em Configurações → Geral → Servidor.
@@ -12,9 +12,9 @@ import { publicUrlOf, startInternet } from './internet.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Dados graváveis pelo usuário (a pasta de instalação em Arquivos de Programas é só leitura).
 const dataDir =
-  process.env.NEXO_DATA_DIR ||
+  process.env.BREAKDESK_DATA_DIR ||
   (process.platform === 'win32' && process.env.LOCALAPPDATA
-    ? path.join(process.env.LOCALAPPDATA, 'Nexo', 'Servidor')
+    ? path.join(process.env.LOCALAPPDATA, 'BreakDesk', 'Servidor')
     : path.join(here, 'dados'));
 mkdirSync(dataDir, { recursive: true });
 const cfgFile = path.join(dataDir, 'config.json');
@@ -32,14 +32,14 @@ process.env.JWT_SECRET ??= cfg.jwtSecret;
 process.env.PORT = String(port);
 process.env.DATABASE_URL ??= 'pglite:' + path.join(dataDir, 'db');
 process.env.MIGRATE_ON_START ??= 'true';
-process.env.NEXO_INSTANCE_ID ??= cfg.instanceId;
+process.env.BREAKDESK_INSTANCE_ID ??= cfg.instanceId;
 process.env.LOG_LEVEL ??= 'warn';
 if (cfg.turnUrls) process.env.TURN_URLS ??= cfg.turnUrls;
 if (cfg.turnSecret) process.env.TURN_SECRET ??= cfg.turnSecret;
 const publicUrl = publicUrlOf(cfg);
 if (publicUrl) {
   // Anunciado na descoberta da rede local: os apps aprendem o endereço da internet sozinhos.
-  process.env.NEXO_PUBLIC_URL ??= publicUrl;
+  process.env.BREAKDESK_PUBLIC_URL ??= publicUrl;
   // Acessos pela internet chegam pelo proxy HTTPS local: confia no X-Forwarded-For dele.
   process.env.TRUST_PROXY ??= '127.0.0.1';
 }
@@ -50,7 +50,7 @@ const ips = Object.values(networkInterfaces())
   .map((i) => i.address);
 
 console.log('');
-console.log('  ███ Servidor Nexo ███');
+console.log('  ███ Servidor BreakDesk ███');
 console.log('');
 await import(pathToFileURL(path.join(here, 'dist', 'index.js')).href);
 console.log(`  Servidor rodando na porta ${port}. Deixe esta janela aberta.`);

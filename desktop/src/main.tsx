@@ -35,18 +35,9 @@ async function start() {
     root.render(<Indicator />);
     return;
   }
-  let demo = false;
-  if (import.meta.env.DEV) {
-    const flag = new URLSearchParams(location.search).get('demo');
-    if (flag) {
-      const { runDemo } = await import('./demo');
-      runDemo(flag, new URLSearchParams(location.search).get('theme'));
-      demo = true;
-    }
-  }
   root.render(
     <StrictMode>
-      <App demo={demo} />
+      <App />
     </StrictMode>,
   );
 }

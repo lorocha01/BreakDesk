@@ -125,8 +125,20 @@ impl Inner {
                                     start = end;
                                 }
                             }
-                            Ok(Err(e)) => send_json(&dc, json!({"op":"error","reqId":req,"message":e.to_string()})).await,
-                            Err(e) => send_json(&dc, json!({"op":"error","reqId":req,"message":e.to_string()})).await,
+                            Ok(Err(e)) => {
+                                send_json(
+                                    &dc,
+                                    json!({"op":"error","reqId":req,"message":e.to_string()}),
+                                )
+                                .await
+                            }
+                            Err(e) => {
+                                send_json(
+                                    &dc,
+                                    json!({"op":"error","reqId":req,"message":e.to_string()}),
+                                )
+                                .await
+                            }
                         }
                     }
                     ("put", Some(id)) => self.put_begin(&dc, id, &v).await,

@@ -628,6 +628,21 @@ function AuthOverlay({ viewer }: { viewer: ViewerState }) {
   const [pw, setPw] = useState('');
   const blocked = viewer.authError === 'blocked';
   const left = viewer.authError?.startsWith('left:') ? viewer.authError.slice(5) : null;
+  const canPassword = viewer.authMethods.length === 0 || viewer.authMethods.includes('password');
+  const canClick = viewer.authMethods.includes('click');
+  const refused =
+    viewer.authError === 'not_allowed' ? t.session.authNotAllowed : viewer.authError === 'not_configured' ? t.session.authNotConfigured : null;
+  const hint = blocked
+    ? t.session.authBlocked
+    : refused
+      ? canClick
+        ? `${refused} ${t.session.authWaitOnly}`
+        : refused
+      : !canPassword
+        ? t.session.authWaitOnly
+        : canClick
+          ? t.session.authHintOrWait
+          : t.session.authHint;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!pw || blocked) return;
@@ -639,8 +654,11 @@ function AuthOverlay({ viewer }: { viewer: ViewerState }) {
       <form className="auth-card" onSubmit={submit} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
         <div className="auth-icon">{blocked ? <MonitorOff /> : <KeyRound />}</div>
         <div className="stage-msg-title">{t.session.authTitle}</div>
-        <div className="stage-msg-hint">{blocked ? t.session.authBlocked : t.session.authHint}</div>
-        {!blocked && (
+        <div className="stage-msg-hint" data-testid="auth-hint">
+          {hint}
+        </div>
+        {canClick && !blocked && !canPassword && <Loader2 className="spin" />}
+        {!blocked && canPassword && !refused && (
           <>
             <input
               className={`input${left != null ? ' invalid' : ''}`}

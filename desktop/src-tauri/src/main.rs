@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    nexo_desktop_lib::run()
+    breakdesk_desktop_lib::run()
 }
