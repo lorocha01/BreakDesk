@@ -12,6 +12,8 @@ pub mod input;
 pub mod keymap;
 pub mod protocol;
 pub mod settings;
+#[cfg(windows)]
+pub mod win;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 

@@ -76,6 +76,8 @@ export interface Stats {
   level: 0 | 1 | 2 | 3 | 4;
   hostFps: number | null;
   encodeMs: number | null;
+  hostCapture: string | null;
+  hostEncoder: string | null;
 }
 
 export const emptyStats: Stats = {
@@ -93,6 +95,8 @@ export const emptyStats: Stats = {
   level: 0,
   hostFps: null,
   encodeMs: null,
+  hostCapture: null,
+  hostEncoder: null,
 };
 
 export type ViewerStatus = 'connecting' | 'auth' | 'streaming' | 'reconnecting' | 'ended';

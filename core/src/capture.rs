@@ -1,5 +1,9 @@
-//! Screen capture. `xcap` backend today; the `Capturer` trait leaves room for a
-//! DXGI Desktop Duplication / Windows.Graphics.Capture backend later.
+//! Screen capture backends behind the `Capturer` trait:
+//! - Windows: DXGI Desktop Duplication (`crate::win::dxgi`, GPU copy, only changed frames), with
+//!   GDI (`xcap`) as fallback — e.g. when duplication is denied on the secure desktop.
+//! - Linux/X11: one persistent X connection (`x11` below), with `xcap` as fallback.
+//!
+//! `BREAKDESK_CAPTURE=gdi` forces the `xcap` backend (diagnostics).
 
 use anyhow::{anyhow, Result};
 
@@ -16,7 +20,11 @@ pub struct Frame {
 
 pub trait Capturer {
     fn info(&self) -> &MonitorInfo;
-    fn capture(&mut self) -> Result<Frame>;
+    /// Latest image of the monitor. Backends that only see changes (DXGI) return the previous
+    /// image again when nothing changed. An error means "reopen me" (mode change, lost access…).
+    fn capture(&mut self) -> Result<&Frame>;
+    /// Backend name for diagnostics ("DXGI", "GDI", "X11", "xcap").
+    fn backend(&self) -> &'static str;
 }
 
 /// Lists monitors in a stable order (primary first, then by position).
@@ -27,7 +35,7 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>> {
         .collect())
 }
 
-fn sorted_xcap_monitors() -> Result<Vec<(MonitorInfo, xcap::Monitor)>> {
+pub(crate) fn sorted_xcap_monitors() -> Result<Vec<(MonitorInfo, xcap::Monitor)>> {
     let mons = xcap::Monitor::all().map_err(|e| anyhow!("listing monitors: {e}"))?;
     let mut v: Vec<(MonitorInfo, xcap::Monitor)> = mons
         .into_iter()
@@ -61,6 +69,7 @@ fn sorted_xcap_monitors() -> Result<Vec<(MonitorInfo, xcap::Monitor)>> {
 pub struct XcapCapturer {
     info: MonitorInfo,
     monitor: xcap::Monitor,
+    frame: Frame,
 }
 
 impl XcapCapturer {
@@ -69,7 +78,11 @@ impl XcapCapturer {
         let mut all = sorted_xcap_monitors()?;
         let pick = if index < all.len() { index } else { 0 };
         let (info, monitor) = all.swap_remove(pick);
-        Ok(Self { info, monitor })
+        Ok(Self {
+            info,
+            monitor,
+            frame: Frame::empty(),
+        })
     }
 }
 
@@ -78,33 +91,67 @@ impl Capturer for XcapCapturer {
         &self.info
     }
 
-    fn capture(&mut self) -> Result<Frame> {
+    fn capture(&mut self) -> Result<&Frame> {
         let img = self
             .monitor
             .capture_image()
             .map_err(|e| anyhow!("capture failed: {e}"))?;
         let (w, h) = (img.width() as usize, img.height() as usize);
-        Ok(Frame {
+        self.frame = Frame {
             data: img.into_raw(),
             width: w,
             height: h,
             stride: w * 4,
             order: PixelOrder::Rgba,
-        })
+        };
+        Ok(&self.frame)
+    }
+
+    fn backend(&self) -> &'static str {
+        if cfg!(windows) {
+            "GDI"
+        } else {
+            "xcap"
+        }
+    }
+}
+
+impl Frame {
+    pub fn empty() -> Self {
+        Self {
+            data: Vec::new(),
+            width: 0,
+            height: 0,
+            stride: 0,
+            order: PixelOrder::Bgra,
+        }
     }
 }
 
 pub fn open_capturer(index: usize) -> Result<Box<dyn Capturer>> {
+    let force_gdi = std::env::var("BREAKDESK_CAPTURE").is_ok_and(|v| v == "gdi");
+    #[cfg(windows)]
+    {
+        if !force_gdi {
+            match crate::win::dxgi::DxgiCapturer::open(index) {
+                Ok(c) => return Ok(Box::new(c)),
+                Err(e) => tracing::info!("DXGI Desktop Duplication unavailable, using GDI: {e:#}"),
+            }
+        }
+    }
     let xcap = XcapCapturer::open(index)?;
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
+        let x11 =
+            std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some();
+        if x11 && !force_gdi {
             match x11::X11Capturer::open(xcap.info.clone()) {
                 Ok(c) => return Ok(Box::new(c)),
                 Err(e) => tracing::debug!("x11 capturer unavailable, using xcap: {e}"),
             }
         }
     }
+    let _ = force_gdi;
     Ok(Box::new(xcap))
 }
 
@@ -124,6 +171,7 @@ mod x11 {
         info: MonitorInfo,
         conn: RustConnection,
         root: u32,
+        frame: Frame,
     }
 
     impl X11Capturer {
@@ -140,7 +188,12 @@ mod x11 {
                 return Err(anyhow!("unsupported visual (bpp {})", fmt.bits_per_pixel));
             }
             let root = s.root;
-            Ok(Self { info, conn, root })
+            Ok(Self {
+                info,
+                conn,
+                root,
+                frame: Frame::empty(),
+            })
         }
     }
 
@@ -149,7 +202,11 @@ mod x11 {
             &self.info
         }
 
-        fn capture(&mut self) -> Result<Frame> {
+        fn backend(&self) -> &'static str {
+            "X11"
+        }
+
+        fn capture(&mut self) -> Result<&Frame> {
             let (w, h) = (self.info.width as u16, self.info.height as u16);
             let reply = self
                 .conn
@@ -168,13 +225,14 @@ mod x11 {
                 return Err(anyhow!("short image reply"));
             }
             // 32 bpp little-endian ZPixmap = B,G,R,X per pixel
-            Ok(Frame {
+            self.frame = Frame {
                 data: reply.data,
                 width: w,
                 height: h,
                 stride: w * 4,
                 order: PixelOrder::Bgra,
-            })
+            };
+            Ok(&self.frame)
         }
     }
 }

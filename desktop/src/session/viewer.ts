@@ -292,7 +292,15 @@ export class ViewerSession {
         }));
         break;
       case 'stats':
-        patchViewer((v) => ({ stats: { ...v.stats, hostFps: msg.fps, encodeMs: msg.encodeMs } }));
+        patchViewer((v) => ({
+          stats: {
+            ...v.stats,
+            hostFps: msg.fps,
+            encodeMs: msg.encodeMs,
+            hostCapture: msg.capture ?? null,
+            hostEncoder: msg.encoder ?? null,
+          },
+        }));
         break;
       case 'pong': {
         const pingMs = Math.max(0, Date.now() - msg.ts);

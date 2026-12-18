@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::capture::{open_capturer, Capturer};
 use crate::convert::{target_size, to_i420, I420Frame};
-use crate::encoder::{EncoderParams, H264Encoder};
+use crate::encoder::{open_encoder, EncoderParams, VideoEncoder};
 use crate::protocol::{MonitorInfo, QualityPreset};
 
 pub struct EncodedSample {
@@ -15,13 +15,17 @@ pub struct EncodedSample {
     pub duration: Duration,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct StreamStats {
     pub fps: f32,
     pub encode_ms: f32,
     pub bitrate_kbps: u32,
     pub width: u32,
     pub height: u32,
+    /// Capture backend in use ("DXGI", "GDI", "X11", …).
+    pub capture: &'static str,
+    /// Encoder in use ("OpenH264", "Media Foundation: …").
+    pub encoder: String,
 }
 
 pub enum StreamEvent {
@@ -109,7 +113,7 @@ fn run(
     let mut capturer: Option<Box<dyn Capturer>> = None;
     let mut cap_index = usize::MAX;
     let mut frame = I420Frame::new();
-    let mut enc: Option<H264Encoder> = None;
+    let mut enc: Option<Box<dyn VideoEncoder>> = None;
     let mut last_sample = Instant::now();
     let mut window_start = Instant::now();
     let (mut frames, mut bytes, mut work_ms) = (0u32, 0u64, 0f32);
@@ -154,7 +158,9 @@ fn run(
             }
         }
 
-        let raw = match capturer.as_mut().unwrap().capture() {
+        let cap = capturer.as_mut().unwrap();
+        let cap_backend = cap.backend();
+        let raw = match cap.capture() {
             Ok(f) => f,
             Err(e) => {
                 if last_err.elapsed() > Duration::from_secs(5) {
@@ -188,8 +194,18 @@ fn run(
             fps,
         };
         if enc.as_ref().map(|e| e.params()) != Some(params) {
-            match H264Encoder::new(params) {
-                Ok(e) => enc = Some(e),
+            match open_encoder(params) {
+                Ok(e) => {
+                    tracing::info!(
+                        "video: {}x{} @ {} fps, capture {}, encoder {}",
+                        params.width,
+                        params.height,
+                        params.fps,
+                        cap_backend,
+                        e.backend()
+                    );
+                    enc = Some(e)
+                }
                 Err(e) => {
                     tracing::error!("encoder: {e}");
                     std::thread::sleep(Duration::from_millis(500));
@@ -202,26 +218,36 @@ fn run(
             e.request_keyframe();
         }
         match e.encode(&frame) {
-            Ok(Some(ef)) => {
+            Ok(out) if !out.is_empty() => {
+                // Normally one access unit; a hardware encoder may hand over two at once
+                // after a hiccup — split the elapsed time between them.
                 let now = Instant::now();
-                let duration =
+                let elapsed =
                     (now - last_sample).clamp(Duration::from_millis(1), Duration::from_secs(1));
+                let duration = elapsed / out.len() as u32;
                 last_sample = now;
-                bytes += ef.data.len() as u64;
-                frames += 1;
-                if tx
-                    .blocking_send(EncodedSample {
-                        data: ef.data,
-                        duration,
-                    })
-                    .is_err()
-                {
+                let mut closed = false;
+                for ef in out {
+                    bytes += ef.data.len() as u64;
+                    frames += 1;
+                    if tx
+                        .blocking_send(EncodedSample {
+                            data: ef.data,
+                            duration,
+                        })
+                        .is_err()
+                    {
+                        closed = true;
+                        break;
+                    }
+                }
+                if closed {
                     break;
                 }
             }
-            Ok(None) => {}
+            Ok(_) => {}
             Err(err) => {
-                tracing::warn!("{err}");
+                tracing::warn!("encoder {}: {err:#}", e.backend());
                 enc = None;
             }
         }
@@ -240,6 +266,11 @@ fn run(
                 bitrate_kbps: ((bytes * 8) as f32 / secs / 1000.0) as u32,
                 width: tw,
                 height: th,
+                capture: cap_backend,
+                encoder: enc
+                    .as_ref()
+                    .map(|e| e.backend().to_string())
+                    .unwrap_or_default(),
             };
             window_start = Instant::now();
             frames = 0;

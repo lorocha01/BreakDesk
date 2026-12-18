@@ -78,6 +78,19 @@ async function runScenario(browser, { name, relayOnly }) {
     check(proto === process.env.EXPECT_RELAY_PROTOCOL, `transporte até o relay: ${proto} (esperado ${process.env.EXPECT_RELAY_PROTOCOL})`);
   }
 
+  // Backends informados pelo host (mensagem stats do canal de controle) no painel de estatísticas
+  await page.click('[data-testid=stats-button]');
+  await page.waitForSelector('[data-testid=stat-encoder]', { timeout: 5000 }).catch(() => {});
+  const backends = await page.evaluate(() => ({
+    capture: document.querySelector('[data-testid=stat-capture] strong')?.textContent ?? null,
+    encoder: document.querySelector('[data-testid=stat-encoder] strong')?.textContent ?? null,
+  }));
+  const wantCapture = process.env.EXPECT_CAPTURE || 'X11';
+  const wantEncoder = process.env.EXPECT_ENCODER || 'OpenH264';
+  check(backends.capture === wantCapture && backends.encoder === wantEncoder,
+    `backends do host no painel: captura ${backends.capture}, codificador ${backends.encoder}`);
+  await page.click('[data-testid=stats-button]');
+
   // Frames chegando continuamente
   const f1 = await page.evaluate(() => document.querySelector('[data-testid=remote-video]').getVideoPlaybackQuality().totalVideoFrames);
   await sleep(2000);

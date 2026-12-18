@@ -157,7 +157,10 @@ Host → viewer:
   `reason ∈ invalid|blocked|not_allowed|not_configured`
 - `{t:'hello', hostName, os, monitors:[{index,name,x,y,width,height,scale,primary}], current, permissions:{input,files,chat}}` — após autorização; início do vídeo
 - `{t:'monitor_changed', index, width, height}`
-- `{t:'stats', fps, encodeMs, bitrateKbps, width, height}` (a cada 2 s)
+- `{t:'stats', fps, encodeMs, bitrateKbps, width, height, capture, encoder}` (a cada 2 s) —
+  `capture`: backend de captura (`DXGI`, `GDI`, `X11`, `xcap`); `encoder`: `OpenH264` ou o nome do
+  MFT do Media Foundation (ex.: `NVIDIA H.264 Encoder MFT`). Viewers antigos ignoram os dois campos.
+  Para diagnóstico, o host aceita `BREAKDESK_CAPTURE=gdi` e `BREAKDESK_ENCODER=openh264` no ambiente.
 - `{t:'pong', id, ts}`
 - `{t:'chat', id, text, ts}`
 - `{t:'perm', permissions}`

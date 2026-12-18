@@ -169,6 +169,8 @@ export const t = {
     loss: 'Perda',
     jitter: 'Jitter',
     received: 'Recebido',
+    capture: 'Captura',
+    encoder: 'Codificador',
     viewOnly: 'Somente visualização',
     viewOnlyHint: 'O proprietário não permitiu controle de mouse e teclado.',
     keyboardCaptured: 'Teclado capturado — clique fora da tela para liberar',

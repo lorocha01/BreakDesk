@@ -13,7 +13,7 @@ uma maquete. A proposta é **evoluir essa base para o BreakDesk** em vez de rees
 |---|---|---|
 | ID exclusivo por computador | ✅ ID de 9 dígitos ligado a uma chave Ed25519 | — |
 | Senha temporária na tela inicial | ⚠️ Existe senha de acesso não supervisionado, mas não a senha temporária que se renova | Senha temporária (gerar, copiar, renovar), senha permanente opcional |
-| Ver a tela em tempo real | ✅ H.264 (OpenH264) por WebRTC | Captura DXGI/WGC e codificação por hardware (desempenho) |
+| Ver a tela em tempo real | ✅ H.264 por WebRTC (OpenH264; no Windows, DXGI + Media Foundation desde a Fase 2) | Validar DXGI/MF em Windows real (CI ou teste manual) |
 | Mouse e teclado | ✅ completos, com atalhos especiais | — |
 | Áudio | ❌ | WASAPI loopback + Opus |
 | Qualidade, resolução, multi-monitor, tela cheia | ✅ | — |
@@ -287,13 +287,20 @@ Cada fase termina com testes automatizados e um roteiro de teste manual entre do
 - TURN/TLS na porta 443; métricas de rota, latência e perda.
 - Captura DXGI/WGC e H.264 pelo Media Foundation (hardware).
 
-> **Status (em andamento):**
+> **Status (código entregue; falta validar DXGI/MF num Windows real):**
 > - TURN/TLS na 443 — **entregue**. HAProxy separa HTTPS e TURN/TLS pelo SNI; patch no
 >   `webrtc-ice` (`third_party/`) para o host alocar relay por TCP/TLS; opção "Sempre usar relay".
 >   Testado de ponta a ponta numa rede simulada que só libera TCP 443 (`e2e/run-restricted.sh`).
 > - Métricas de rota, latência e perda — **entregue**: painel da sessão (rota com protocolo do
 >   relay, latência, perda, jitter, dados recebidos), amostras enviadas ao servidor e histórico.
-> - Captura DXGI e H.264 pelo Media Foundation — em andamento.
+> - Captura DXGI e H.264 pelo Media Foundation — **código entregue**: DXGI Desktop Duplication
+>   (com volta automática para GDI) e codificador Media Foundation (MFT de hardware → MFT de
+>   software → OpenH264), backends exibidos no painel da sessão. Compila para Windows e passa no
+>   clippy; **ainda não foi executado num Windows real** (o ambiente de desenvolvimento é Linux e
+>   o CI do Windows está desativado). A validação é `breakdesk-hostd --selftest` e o teste
+>   `win::mf` num Windows, mais o teste manual entre dois PCs (`docs/TESTING.md`).
+>   WGC (Windows.Graphics.Capture) ficou de fora: o DXGI cobre Windows 8+ sem depender do
+>   WinRT; o WGC só entra se o teste real mostrar necessidade (ex.: captura por janela).
 
 **Fase 3: recursos adicionais**
 - `breakdesk-service` (serviço Windows SYSTEM): telas seguras, reinício remoto com reconexão.

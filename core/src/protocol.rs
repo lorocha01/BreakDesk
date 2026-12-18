@@ -227,6 +227,10 @@ pub enum ControlOut {
         bitrate_kbps: u32,
         width: u32,
         height: u32,
+        /// Capture backend ("DXGI", "GDI", "X11", …).
+        capture: String,
+        /// Encoder ("OpenH264", "Media Foundation: <MFT name>").
+        encoder: String,
     },
     #[serde(rename = "pong")]
     Pong {
@@ -311,9 +315,12 @@ mod tests {
             bitrate_kbps: 2000,
             width: 1920,
             height: 1080,
+            capture: "DXGI".into(),
+            encoder: "OpenH264".into(),
         })
         .unwrap();
         assert!(s.contains(r#""encodeMs":4.5"#) && s.contains(r#""bitrateKbps":2000"#));
+        assert!(s.contains(r#""capture":"DXGI""#) && s.contains(r#""encoder":"OpenH264""#));
     }
 
     #[test]

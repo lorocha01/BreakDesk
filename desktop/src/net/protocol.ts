@@ -130,7 +130,18 @@ export type HostControlMsg =
       permissions: Permissions;
     }
   | { t: 'monitor_changed'; index: number; width: number; height: number }
-  | { t: 'stats'; fps: number; encodeMs: number; bitrateKbps: number; width: number; height: number }
+  | {
+      t: 'stats';
+      fps: number;
+      encodeMs: number;
+      bitrateKbps: number;
+      width: number;
+      height: number;
+      /** Host capture backend: DXGI, GDI, X11, xcap (absent on older hosts). */
+      capture?: string;
+      /** Host encoder: OpenH264 or the Media Foundation MFT name (absent on older hosts). */
+      encoder?: string;
+    }
   | { t: 'pong'; id: number; ts: number }
   | { t: 'chat'; id: string; text: string; ts: number }
   | { t: 'perm'; permissions: Permissions }

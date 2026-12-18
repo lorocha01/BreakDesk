@@ -20,7 +20,7 @@
  ┌────────┼──┼──────────────────── Computador B (acessado / host) ────────────────────┐
  │  App BreakDesk (Tauri 2)                                                               │
  │   UI React (consentimento, indicador de sessão, chat)                             │
- │   Núcleo Rust `breakdesk-core`: captura (xcap) → I420 → H.264 (OpenH264)               │
+ │   Núcleo Rust `breakdesk-core`: captura (DXGI │ GDI/X11) → I420 → H.264 (MF │ OpenH264) │
  │                            → webrtc-rs → rede; entrada (enigo); arquivos          │
  └────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -42,8 +42,16 @@
   nativo (DXGI/GDI, SendInput) e controle fino do codificador; o lado que exibe ganha
   decodificação H.264 acelerada por hardware, jitter buffer e controle de congestionamento
   do Chromium (WebView2) de graça.
-- **H.264 Constrained Baseline via OpenH264.** Decodificado por qualquer WebView2/Chromium,
-  baixa latência (sem B-frames), licença BSD. Ver nota de patentes em `SECURITY.md`.
+- **H.264 Constrained Baseline: Media Foundation no Windows, OpenH264 como alternativa.**
+  Decodificado por qualquer WebView2/Chromium, baixa latência (sem B-frames, CBR). No Windows o
+  host tenta primeiro o MFT de hardware da GPU (Intel Quick Sync, NVIDIA NVENC, AMD AMF), depois o
+  MFT de software da Microsoft e, se nenhum funcionar, o OpenH264. Uma falha em tempo de execução
+  desliga o Media Foundation até o fim do processo e o fluxo reabre com o OpenH264. Ver nota de
+  patentes em `SECURITY.md`.
+- **Captura DXGI Desktop Duplication no Windows, GDI como alternativa.** A GPU copia só os
+  quadros que mudaram; troca de resolução, UAC/tela segura ou perda do dispositivo reabrem a
+  captura, e sem DXGI (sessão RDP antiga, driver básico) o host usa GDI. No Linux, X11 (XShm).
+  Os backends em uso aparecem no painel de estatísticas do viewer.
 - **Host como *offerer*.** O host controla codec, data channels e ICE restart — reconexão
   fica em um único lado.
 - **Sinalização na UI (TypeScript), mídia no Rust.** Um único cliente WebSocket no app;

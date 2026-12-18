@@ -73,4 +73,7 @@
   MPEG LA paga pela Cisco (que cobre apenas os binários oficiais baixados da Cisco). Para
   distribuição comercial, baixe o binário oficial em tempo de execução ou use o codificador
   H.264 do Windows (Media Foundation), cujas royalties são cobertas pela licença do Windows.
+  Desde a Fase 2 o host no Windows já usa o Media Foundation por padrão; o OpenH264 só entra
+  quando não há nenhum MFT H.264 utilizável (ex.: Windows N sem o Media Feature Pack) ou com
+  `BREAKDESK_ENCODER=openh264`. O painel de estatísticas mostra qual codificador está em uso.
 - Use o BreakDesk apenas em computadores próprios ou com autorização do proprietário.

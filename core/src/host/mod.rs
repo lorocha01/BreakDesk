@@ -272,7 +272,7 @@ impl HostSession {
                     break;
                 }
                 if me.is_authorized() && me.stream.active.load(Ordering::Relaxed) {
-                    let s = *me.stream.stats.lock();
+                    let s = me.stream.stats.lock().clone();
                     if s.width > 0 {
                         me.send_ctl(&ControlOut::Stats {
                             fps: (s.fps * 10.0).round() / 10.0,
@@ -280,6 +280,8 @@ impl HostSession {
                             bitrate_kbps: s.bitrate_kbps,
                             width: s.width,
                             height: s.height,
+                            capture: s.capture.to_string(),
+                            encoder: s.encoder,
                         })
                         .await;
                     }

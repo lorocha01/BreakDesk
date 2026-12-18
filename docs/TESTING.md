@@ -5,7 +5,8 @@
 | Suíte | Comando | O que cobre |
 |---|---|---|
 | Servidor (38 testes, PostgreSQL real) | `cd server && npm test` | Registro idempotente, 1ª conta admin e cadastro fechado, papéis admin/técnico/auditor, unidades, desativação imediata de conta, proteção do último admin, modo decidido pelo host no aceite, desafio/assinatura Ed25519, tokens, contas e bloqueio de login, credenciais TURN (HMAC conferido), fluxo completo de sinalização com dois WebSockets (connect → incoming → accept → relay → end), recusa, cancelamento, timeout, alvo offline, rate limits, substituição de socket, retomada e `peer_lost`, histórico com duração e auditoria, métricas de qualidade (só o viewer, só sessão ativa, validação, descarte de rajadas, médias e máximos) |
-| Núcleo Rust (30 testes) | `cargo test -p breakdesk-core` | Senha temporária (alfabeto, tamanho, renovação), senha permanente, vetor RFC 8032, fingerprint, conversão BT.601/escala, IDR H.264, mapa de teclas, sanitização de caminhos, cabeçalho de quadros, bloqueio de senha, formato das configurações |
+| Núcleo Rust (31 testes no Linux) | `cargo test -p breakdesk-core` | Senha temporária (alfabeto, tamanho, renovação), senha permanente, vetor RFC 8032, fingerprint, conversão BT.601/escala, IDR H.264 (SPS/PPS/IDR), leitura de tipos NAL, mapa de teclas, sanitização de caminhos, cabeçalho de quadros, bloqueio de senha, formato das configurações. No Windows, mais 2: conversão AVCC→Annex-B e codificação real pelo Media Foundation (pulado se a máquina não tiver MFT H.264) |
+| Autoteste do pipeline de vídeo | `breakdesk-hostd --selftest [quadros]` | Captura e codifica a tela real com os backends escolhidos (imprime quais), confere Annex-B, IDR inicial com SPS/PPS e que um pedido de keyframe é atendido. Em Linux/Xvfb: `X11` + `OpenH264` |
 | Sessão de host em processo | `DISPLAY=:99 cargo test -p breakdesk-core --test host_session` | Motor de host contra um viewer webrtc-rs: senha permanente errada/certa, senha temporária, aceite na tela e recusa do aceite quando não permitido, ping, chat, listagem, upload, upload malicioso `../` bloqueado, download recursivo, RTP H.264 real |
 | UI (viewer web) contra host simulado | `node desktop/tests/e2e-viewer-fakehost.cjs` | Toda a UI do viewer, incluindo protocolo de arquivos e chat |
 | Adaptador TURN/TCP/TLS (patch do webrtc-ice) | `cd third_party/webrtc-ice && cargo test --lib turn_stream` | Enquadramento STUN/ChannelData, quadros concatenados e divididos |
@@ -22,18 +23,19 @@ Depois a interface web real é aberta no Chromium (Playwright) e roda dois cená
 - **relay**: o viewer só pode usar candidatos TURN (`iceTransportPolicy: 'relay'`), simulando
   redes que não permitem conexão direta. O tráfego passa pelo coturn.
 
-Em cada cenário (14 verificações, 28 no total):
+Em cada cenário (15 verificações, 30 no total):
 1. Viewer registra e fica online.
 2. Host pede a senha pelo canal cifrado; senha errada → recusada, o pedido continua aberto.
 3. Senha correta → sessão transmitindo; vídeo H.264 decodificado (≈1438×808).
-4. Rota detectada corretamente (`p2p` / `relay`) e frames contínuos (~23 fps).
+4. Rota detectada corretamente (`p2p` / `relay`), backends do host no painel de estatísticas
+   (`X11` / `OpenH264`; `EXPECT_CAPTURE`/`EXPECT_ENCODER` mudam o esperado) e frames contínuos.
 5. Mouse: o cursor **real** do host (lido com `xdotool`) vai para o ponto clicado.
 6. Teclado: digita `echo … > arquivo` no terminal do host e o arquivo aparece no disco.
 7. Upload de 700 KB e download de 250 KB com conteúdo idêntico byte a byte.
 8. Encerramento e registro no histórico, com a conexão medida (ex.: `P2P · 1 ms`, `Relay UDP · 1 ms`)
    — métricas enviadas pelo viewer e agregadas no servidor.
 
-Resultado na última execução: **28/28 com `breakdesk-hostd` e 28/28 com o app desktop Tauri como host**.
+Resultado na última execução: **30/30 com `breakdesk-hostd` e 30/30 com o app desktop Tauri como host**.
 
 ## E2E rede restrita (`e2e/run-restricted.sh`)
 
@@ -44,7 +46,7 @@ um único servidor ICE: `turns:turn.bd.test:443?transport=tcp` (`STUN_URLS=none`
 
 - O viewer (Chromium) acessa o servidor por `https://bd.test` (HAProxy → Caddy → servidor) e só
   usa candidatos relay; o host `breakdesk-hostd` roda com `--force-relay`.
-- Todas as 14 verificações do cenário relay, mais: o transporte até o relay é `tls`
+- Todas as 15 verificações do cenário relay, mais: o transporte até o relay é `tls`
   (`RTCIceCandidateStats.relayProtocol`) e o histórico mostra `Relay TLS · N ms`.
 - Infraestrutura: o coturn registra alocações TURN **por TLS** do host e do viewer (o usuário TURN
   contém o ID do dispositivo), e o IP do viewer gravado pelo servidor é o IP de rede da máquina —
@@ -54,7 +56,7 @@ Requer root (porta 443 e entradas temporárias no `/etc/hosts`, removidas ao fin
 `certutil` (libnss3-tools) e o binário do Caddy (`CADDY_BIN`). O Chromium roda sem as variáveis de
 proxy HTTP do ambiente (ele levaria o TURN pelo proxy) e com um mapa de DNS explícito.
 
-Resultado na última execução: **15/15 verificações de sessão + 3/3 de infraestrutura**.
+Resultado na última execução: **16/16 verificações de sessão + 3/3 de infraestrutura**.
 
 ## Verificação no app desktop real (Fase 1)
 
@@ -83,8 +85,23 @@ Feita com o app Tauri rodando em Xvfb, conectado a um servidor local, e o viewer
    que bloqueie tudo exceto TCP 443, a sessão deve conectar com `TURN/TLS`.
 7. Instabilidade: desligue o Wi-Fi por ~5 s e religue; a sessão deve se recuperar (ICE restart).
 
+## Validação no Windows (captura DXGI e Media Foundation)
+
+Num PC Windows com sessão gráfica (não funciona como serviço nem por SSH sem desktop):
+
+```
+breakdesk-hostd --selftest 120
+cargo test -p breakdesk-core --lib win::
+```
+
+O autoteste imprime `capture backend: DXGI` e `encoder backend: <nome do MFT>` (ex.:
+`Intel® Quick Sync Video H.264 Encoder MFT`) e termina com `SELFTEST OK`. Para comparar com os
+caminhos alternativos: `BREAKDESK_CAPTURE=gdi` e `BREAKDESK_ENCODER=openh264`. Numa sessão real,
+o painel de estatísticas do viewer mostra os mesmos backends.
+
 ## Limitações do ambiente de teste
 
 Os testes automáticos rodam em Linux (Xvfb). O código específico do Windows (SendInput,
-listagem de unidades, captura GDI do xcap) compila para `x86_64-pc-windows-*`, mas a primeira
-execução real em Windows acontece no CI (`desktop-build.yml`) e no teste manual acima.
+listagem de unidades, captura DXGI/GDI, Media Foundation) compila e passa no clippy para
+`x86_64-pc-windows-gnu`, mas **ainda não foi executado num Windows real**: isso acontece no CI
+(`desktop-build.yml`, hoje desativado), na validação acima e no teste manual entre dois PCs.

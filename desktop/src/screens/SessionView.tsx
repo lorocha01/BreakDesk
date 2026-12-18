@@ -602,15 +602,17 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
           <StatRow label={t.session.jitter} value={s.jitterMs != null ? `${s.jitterMs} ms` : '—'} />
           <StatRow label={t.session.received} value={s.bytesReceived != null ? formatBytes(s.bytesReceived) : '—'} />
           {s.encodeMs != null && <StatRow label="Encode" value={`${s.encodeMs.toFixed?.(1) ?? s.encodeMs} ms`} />}
+          {s.hostCapture && <StatRow label={t.session.capture} value={s.hostCapture} testId="stat-capture" />}
+          {s.hostEncoder && <StatRow label={t.session.encoder} value={s.hostEncoder} testId="stat-encoder" />}
         </div>
       )}
     </div>
   );
 }
 
-function StatRow({ label, value }: { label: string; value: string }) {
+function StatRow({ label, value, testId }: { label: string; value: string; testId?: string }) {
   return (
-    <div className="stat-row">
+    <div className="stat-row" data-testid={testId}>
       <span>{label}</span>
       <strong className="tabular">{value}</strong>
     </div>
