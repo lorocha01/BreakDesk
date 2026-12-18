@@ -4,6 +4,7 @@ import type { AppContext } from '../context.js';
 import { requireAuth } from '../context.js';
 import { fingerprint, newDeviceId, parsePublicKey, randomB64, verifyEd25519 } from '../crypto.js';
 import { HttpError } from '../errors.js';
+import { METRIC_COLS, publicMetrics } from '../sessionMetrics.js';
 import { SlidingWindowLimiter } from '../ratelimit.js';
 import { iceServersFor } from '../turn.js';
 
@@ -147,7 +148,7 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
     const deviceId = await requireAuth(ctx, req, 'device');
     const { limit } = Limit(50, 200).parse(req.query);
     const r = await db.query(
-      `SELECT id, viewer_id, host_id, viewer_name, host_name, mode, status, created_at, accepted_at, ended_at, duration_sec, end_reason
+      `SELECT id, viewer_id, host_id, viewer_name, host_name, mode, status, created_at, accepted_at, ended_at, duration_sec, end_reason, ${METRIC_COLS}
          FROM sessions WHERE viewer_id=$1 OR host_id=$1 ORDER BY created_at DESC LIMIT $2`,
       [deviceId, limit],
     );
@@ -166,6 +167,7 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
         endedAt: s.ended_at,
         durationSec: s.duration_sec,
         endReason: s.end_reason,
+        metrics: publicMetrics(s),
       })),
     };
   });

@@ -9,10 +9,11 @@
           │  │            ① HTTPS REST (identidade, tokens, ICE, histórico)
           │  │            ② WSS sinalização (pedido → consentimento → SDP/ICE)
           ▼  │
- ┌───────────────────── Infraestrutura (VPS) ─────────────────────┐
- │ Caddy (TLS) → BreakDesk Server (Node/TS, Fastify + ws) → PostgreSQL │
- │ coturn (STUN/TURN, credenciais efêmeras HMAC)                  │
- └────────────────────────────────────────────────────────────────┘
+ ┌───────────────────────────── Infraestrutura (VPS) ───────────────────────────┐
+ │ HAProxy :443 ─SNI─┬─► Caddy (TLS) → BreakDesk Server (Node/TS) → PostgreSQL  │
+ │                   └─► coturn TURN/TLS (turn.<domínio>)                       │
+ │ coturn (STUN/TURN UDP/TCP 3478, credenciais efêmeras HMAC)                   │
+ └──────────────────────────────────────────────────────────────────────────────┘
           ▲  │
           │  ▼        ③ Mídia + dados: WebRTC (DTLS-SRTP / SCTP-DTLS)
           │             P2P direto quando possível; relay TURN quando necessário
@@ -29,7 +30,8 @@
 | Pasta | Tecnologia | Responsabilidade |
 |---|---|---|
 | `server/` | Node 22, TypeScript, Fastify 5, ws, pg, Argon2id, JWT | Registro de dispositivos (ID de 9 dígitos), autenticação por desafio Ed25519, contas de usuário, sinalização WebSocket, máquina de estados de sessão, credenciais TURN, histórico e auditoria |
-| `infra/` | Docker Compose, PostgreSQL 16, coturn, Caddy | Implantação em um servidor com domínio e TLS automático |
+| `infra/` | Docker Compose, PostgreSQL 16, coturn, Caddy, HAProxy | Implantação em um servidor com domínio e TLS automático; porta 443 compartilhada entre HTTPS e TURN/TLS |
+| `third_party/webrtc-ice/` | Rust (cópia do `webrtc-ice` 0.17.2, MIT/Apache) | Patch que adiciona relay TURN sobre TCP e TLS ao webrtc-rs (`PATCHES.md`) |
 | `core/` | Rust (`breakdesk-core`) | Identidade, captura de tela multi-monitor, conversão de cor, codificação H.264, WebRTC (host), injeção de entrada, transferência de arquivos, autenticação não supervisionada, auditoria local. Binário `breakdesk-hostd`: agente headless não supervisionado |
 | `desktop/src-tauri` | Rust, Tauri 2 | Shell nativo: comandos/eventos entre UI e núcleo, bandeja, janela indicadora de sessão, inicialização com o sistema, instância única, atualizador |
 | `desktop/src` | React 19, TypeScript, Vite | Interface (tela inicial, sessão remota, arquivos, chat, histórico, configurações), cliente de sinalização, viewer WebRTC, orquestração do host. Também roda em navegador comum como *web viewer* |
@@ -47,6 +49,11 @@
 - **Sinalização na UI (TypeScript), mídia no Rust.** Um único cliente WebSocket no app;
   o Rust recebe apenas SDP/ICE já verificados. O `breakdesk-hostd` tem seu próprio cliente
   Rust porque roda sem interface.
+- **Relay que atravessa redes restritas.** Além de TURN em UDP/TCP 3478, o relay atende TURN
+  sobre TLS na **443**, no mesmo IP do HTTPS: o HAProxy separa os dois pelo SNI, sem decifrar.
+  O webrtc-rs só sabia alocar relay por UDP; o patch em `third_party/webrtc-ice` adiciona TCP e
+  TLS (rustls + repositório de certificados do sistema). "Sempre usar relay" força só candidatos
+  TURN dos dois lados.
 - **Nada de criptografia própria.** TLS 1.3 (Caddy) no transporte de sinalização; DTLS-SRTP
   e SCTP sobre DTLS (WebRTC) ponta a ponta para mídia/dados; Ed25519 (ed25519-dalek /
   @noble) para identidade; Argon2id para senhas; HMAC-SHA1 padrão TURN REST.
@@ -69,7 +76,9 @@
    servidor nunca vê a senha) antes de enviar qualquer quadro ou aceitar entrada. Vale a senha
    temporária e/ou a permanente, conforme configurado, ou o aceite na tela.
 7. Host envia `hello` (monitores), começa a transmitir vídeo; viewer envia mouse/teclado.
-8. Qualquer lado encerra → `end` → servidor grava duração/motivo; host fecha a janela indicadora.
+8. Durante a sessão, o viewer envia ao servidor uma amostra de qualidade a cada 10 s (`metrics`:
+   rota P2P/relay e protocolo do relay, latência, perda, jitter, bytes) — vai para o histórico.
+9. Qualquer lado encerra → `end` → servidor grava duração/motivo; host fecha a janela indicadora.
 
 ## Reconexão
 

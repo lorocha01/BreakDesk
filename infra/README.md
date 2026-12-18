@@ -4,10 +4,11 @@ Componentes (todos em `docker-compose.yml`):
 
 | Serviço | Função | Exposição |
 |---|---|---|
-| `caddy` | TLS automático (Let's Encrypt) e proxy reverso de `/api`, `/ws`, `/healthz` | 80/tcp, 443/tcp |
+| `haproxy` | Recebe a porta 443 e separa, pelo nome pedido no TLS (SNI), o HTTPS (→ Caddy) do TURN/TLS (→ coturn) | 443/tcp |
+| `caddy` | TLS automático (Let's Encrypt) e proxy reverso de `/api`, `/ws`, `/healthz` | 80/tcp (443 via HAProxy) |
 | `server` | API REST, autenticação de dispositivos/usuários, sinalização WebSocket, sessões, auditoria | interno (8080) |
 | `postgres` | Usuários, dispositivos, sessões, auditoria | rede interna (sem porta pública) |
-| `coturn` | STUN/TURN para NAT traversal e relay quando P2P não é possível | 3478/udp+tcp, 5349/tcp, 49160-49200/udp |
+| `coturn` | STUN/TURN para NAT traversal e relay quando P2P não é possível | 3478/udp+tcp, 49160-49200/udp (TLS via 443) |
 
 ## Instalação rápida (um comando)
 
@@ -20,12 +21,14 @@ sudo infra/instalar-servidor.sh
 
 - **Sem domínio:** o script usa `<ip-da-vps>.sslip.io` (ex.: `203-0-113-10.sslip.io`), que já
   recebe certificado HTTPS válido do Let's Encrypt. Não precisa comprar domínio.
-- **Com domínio próprio:** aponte um registro **A** para o IP da VPS e rode
-  `sudo infra/instalar-servidor.sh remoto.suaempresa.com.br`.
+- **Com domínio próprio:** aponte dois registros **A** para o IP da VPS — o domínio e
+  `turn.` + domínio (ex.: `remoto.suaempresa.com.br` e `turn.remoto.suaempresa.com.br`) — e rode
+  `sudo infra/instalar-servidor.sh remoto.suaempresa.com.br`. Sem o registro `turn.`, tudo funciona,
+  exceto o relay em redes que só liberam a porta 443 (o script avisa no final).
 
 O script instala o Docker (se faltar), gera todas as senhas, detecta NAT da nuvem para o
 TURN, libera as portas no `ufw`, sobe tudo e mostra o endereço final. Libere também as
-portas no **painel do provedor**: TCP 80, 443, 3478, 5349 e UDP 3478, 49160–49200.
+portas no **painel do provedor**: TCP 80, 443, 3478 e UDP 3478, 49160–49200.
 
 Depois, gere o instalador do app já apontando para esse servidor:
 
@@ -39,21 +42,23 @@ modo rede local.
 ## Implantação manual em uma VPS
 
 Requisitos: Linux com Docker + Compose v2, um domínio (ex.: `breakdesk.suaempresa.com.br`)
-com registro **A/AAAA** apontando para o IP público da VPS.
+e o nome do TURN (`turn.breakdesk.suaempresa.com.br`, ou outro em `TURN_TLS_HOST`), ambos com
+registro **A** apontando para o IP público da VPS.
 
 1. Libere no firewall (e no *security group* do provedor):
 
    | Porta | Protocolo | Uso |
    |---|---|---|
    | 80 | TCP | Desafio HTTP do Let's Encrypt / redirecionamento |
-   | 443 | TCP | API + WebSocket (HTTPS/WSS) |
+   | 443 | TCP | API + WebSocket (HTTPS/WSS) **e** TURN sobre TLS (separados por SNI) |
    | 3478 | UDP **e** TCP | STUN/TURN |
-   | 5349 | TCP | TURN sobre TLS (redes que só liberam TLS) |
    | 49160–49200 | UDP | Portas de relay do TURN |
+
+   A 5349 (TLS do coturn) só é usada localmente pelo HAProxy; não precisa ficar aberta.
 
    Exemplo com `ufw`:
    ```bash
-   ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 3478 && ufw allow 5349/tcp && ufw allow 49160:49200/udp
+   ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 3478 && ufw allow 49160:49200/udp
    ```
 
 2. Configure as variáveis:
@@ -77,16 +82,54 @@ com registro **A/AAAA** apontando para o IP público da VPS.
 
 4. No aplicativo desktop, em **Configurações → Servidor**, use `https://SEU_DOMINIO`.
 
-### Certificado do TURN (porta 5349)
+### Porta 443 compartilhada: HTTPS + TURN/TLS
 
-O `coturn` lê o certificado emitido pelo Caddy (volume `caddy_data`, somente leitura).
+Redes corporativas e Wi-Fi de hotel costumam liberar só TCP 443. Para o relay funcionar nelas,
+o TURN sobre TLS também atende na 443. Quem recebe a porta é o HAProxy
+(`haproxy/haproxy.cfg`), que lê o nome pedido no início do TLS (SNI) **sem decifrar nada**:
+
+```
+cliente ──TCP 443──► HAProxy ──SNI = turn.<domínio>──► coturn  (127.0.0.1:5349, TLS)
+                             └─qualquer outro nome──► Caddy   (127.0.0.1:8443, + cabeçalho PROXY v2)
+```
+
+- O Caddy recebe o **cabeçalho PROXY v2** com o IP real do cliente (usado nos limites de taxa,
+  em `devices.last_ip` e na auditoria). Ele só aceita esse cabeçalho de `127.0.0.1` e redes
+  privadas, e a porta 8443 só é publicada em `127.0.0.1`.
+- O coturn não entende o cabeçalho PROXY e recebe a conexão sem ele: nos logs do coturn, os
+  clientes que entram por TLS aparecem como `127.0.0.1`. A autenticação não depende disso (as
+  credenciais são efêmeras e assinadas), e o IP real continua registrado no servidor.
+- Desafios ACME TLS-ALPN (`acme-tls/1`) vão sempre para o Caddy, que emite os dois certificados.
+- Os clientes recebem `turns:turn.<domínio>:443?transport=tcp` em `TURN_URLS`, junto com
+  `turn:` UDP/TCP na 3478. O navegador e o host (Rust) tentam todos e ficam com o melhor caminho.
+- Sem IPv6 público: o `haproxy.cfg` escuta só IPv4. Com IPv6 e registro AAAA, descomente o
+  `bind :::443 v6only`.
+
+### Certificado do TURN
+
+O Caddy emite o certificado de `TURN_TLS_HOST` (o bloco do site no `Caddyfile` só existe para
+isso e responde 404). O `coturn` lê esse certificado do volume `caddy_data` (somente leitura).
 Na primeira subida o Caddy ainda pode não ter emitido o certificado; depois que
-`https://SEU_DOMINIO` responder, reinicie o TURN para ativar o TLS:
+`https://SEU_DOMINIO` responder, reinicie o TURN para ativar o TLS (o `instalar-servidor.sh`
+já faz isso e testa com `openssl s_client`):
 ```bash
 docker compose restart coturn
 ```
 Sem TLS o TURN continua funcionando em 3478 (UDP/TCP). Renovações: reinicie o
 `coturn` periodicamente (ex.: cron semanal) para recarregar o certificado.
+
+### Redes fechadas (sem STUN)
+
+`STUN_URLS=none` desliga o STUN (por padrão é usado `stun.l.google.com`). O servidor recusa
+subir se `STUN_URLS` contiver URLs `turn:`/`turns:` — TURN sem credencial quebra a conexão
+nos navegadores. Para forçar o relay num dispositivo específico, ative
+**Configurações → Geral → Sempre usar relay (TURN)** no app ou rode o agente com `--force-relay`.
+
+### Limitação conhecida: proxy HTTP corporativo
+
+Se a rede exigir um proxy HTTP explícito (CONNECT), o **navegador** consegue levar o TURN/TLS
+por ele, mas o host (app desktop e `breakdesk-hostd`) ainda não: ele abre a conexão TCP direto
+para a 443. Redes que liberam a 443 sem proxy explícito funcionam nos dois lados.
 
 ## Credenciais TURN
 

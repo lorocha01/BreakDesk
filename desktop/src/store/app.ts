@@ -68,7 +68,11 @@ export interface Stats {
   width: number | null;
   height: number | null;
   route: 'p2p' | 'relay' | null;
+  /** Transporte até o servidor TURN quando ESTE lado usa relay (udp, tcp ou tls na 443). */
+  relayProtocol: 'udp' | 'tcp' | 'tls' | null;
   packetLoss: number | null;
+  jitterMs: number | null;
+  bytesReceived: number | null;
   level: 0 | 1 | 2 | 3 | 4;
   hostFps: number | null;
   encodeMs: number | null;
@@ -82,7 +86,10 @@ export const emptyStats: Stats = {
   width: null,
   height: null,
   route: null,
+  relayProtocol: null,
   packetLoss: null,
+  jitterMs: null,
+  bytesReceived: null,
   level: 0,
   hostFps: null,
   encodeMs: null,

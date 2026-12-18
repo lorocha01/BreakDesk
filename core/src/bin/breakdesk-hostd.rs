@@ -66,6 +66,9 @@ struct Args {
     /// Disable remote input (view-only)
     #[arg(long)]
     view_only: bool,
+    /// Only use the relay (TURN): hides this computer's IP; works where only TURN/TLS 443 is open
+    #[arg(long, env = "BREAKDESK_FORCE_RELAY")]
+    force_relay: bool,
     /// Capture+encode N frames locally and exit (no server)
     #[arg(long, value_name = "FRAMES")]
     selftest: Option<u32>,
@@ -505,6 +508,7 @@ impl Agent {
                         .unwrap_or_else(|| self.args.data_dir.join("received")),
                     quality: QualityPreset::Auto,
                     fps: self.args.fps,
+                    force_relay: self.args.force_relay,
                     store: Some(self.store.clone()),
                     input: self.input.clone(),
                 };

@@ -32,7 +32,8 @@ services:
       DATABASE_URL: postgres://breakdesk:${POSTGRES_PASSWORD}@postgres:5432/breakdesk
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env}
       TURN_SECRET: ${TURN_SECRET:?defina TURN_SECRET no .env}
-      TURN_URLS: turn:${BREAKDESK_DOMAIN}:3478?transport=udp,turn:${BREAKDESK_DOMAIN}:3478?transport=tcp,turns:${BREAKDESK_DOMAIN}:5349?transport=tcp
+      # UDP primeiro (menor latência); TCP 3478; e TLS na 443 para redes que só liberam HTTPS.
+      TURN_URLS: ${TURN_URLS:-turn:${BREAKDESK_DOMAIN}:3478?transport=udp,turn:${BREAKDESK_DOMAIN}:3478?transport=tcp,turns:${TURN_TLS_HOST:-turn.${BREAKDESK_DOMAIN}}:443?transport=tcp}
       STUN_URLS: stun:${BREAKDESK_DOMAIN}:3478
       CORS_ORIGINS: ${CORS_ORIGINS:-tauri://localhost,http://tauri.localhost,https://tauri.localhost}
       TRUST_PROXY: "true"
@@ -47,14 +48,32 @@ services:
     depends_on: [server]
     ports:
       - "80:80"
-      - "443:443"
+      # A 443 pública é do HAProxy; o HTTPS do Caddy fica só na interface local.
+      - "127.0.0.1:8443:443"
     environment:
       BREAKDESK_DOMAIN: ${BREAKDESK_DOMAIN:?defina BREAKDESK_DOMAIN no .env}
+      TURN_TLS_HOST: ${TURN_TLS_HOST:-turn.${BREAKDESK_DOMAIN}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [edge]
+
+  # Porta 443 compartilhada: HTTPS → Caddy; SNI do TURN → coturn (ver haproxy/haproxy.cfg).
+  haproxy:
+    image: haproxy:3.0-alpine
+    restart: unless-stopped
+    network_mode: host
+    user: root # para abrir a porta 443
+    depends_on: [caddy, coturn]
+    ulimits:
+      nofile: 65536
+    environment:
+      TURN_TLS_HOST: ${TURN_TLS_HOST:-turn.${BREAKDESK_DOMAIN}}
+      CADDY_TLS_ADDR: 127.0.0.1:8443
+      COTURN_TLS_ADDR: 127.0.0.1:5349
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
 
   # O TURN usa a rede do host: evita o NAT do Docker na faixa de portas de relay.
   coturn:
@@ -66,6 +85,7 @@ services:
     environment:
       TURN_SECRET: ${TURN_SECRET}
       BREAKDESK_DOMAIN: ${BREAKDESK_DOMAIN}
+      TURN_TLS_HOST: ${TURN_TLS_HOST:-turn.${BREAKDESK_DOMAIN}}
       TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
     volumes:
       - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
@@ -73,11 +93,11 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        CERT_DIR=/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$$BREAKDESK_DOMAIN;
+        CERT_DIR=/caddy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$$TURN_TLS_HOST;
         exec turnserver -c /etc/coturn/turnserver.conf
         --static-auth-secret="$$TURN_SECRET"
         --realm="$$BREAKDESK_DOMAIN" --server-name="$$BREAKDESK_DOMAIN"
-        --cert="$$CERT_DIR/$$BREAKDESK_DOMAIN.crt" --pkey="$$CERT_DIR/$$BREAKDESK_DOMAIN.key"
+        --cert="$$CERT_DIR/$$TURN_TLS_HOST.crt" --pkey="$$CERT_DIR/$$TURN_TLS_HOST.key"
         $${TURN_EXTERNAL_IP:+--external-ip=$$TURN_EXTERNAL_IP}
 
 volumes:

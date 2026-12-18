@@ -23,7 +23,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { t } from '../i18n';
-import { clamp, formatClock, formatId } from '../lib/format';
+import { clamp, formatBytes, formatClock, formatId } from '../lib/format';
 import { platform } from '../platform';
 import { controller } from '../session/controller';
 import { patchViewer, useApp, type ViewerState } from '../store/app';
@@ -251,6 +251,7 @@ function SessionBar({
           data-testid="quality-indicator"
           data-level={s.level}
           data-route={s.route ?? ''}
+          data-relay-protocol={s.relayProtocol ?? ''}
           title={`${t.session.latency}: ${rtt ?? '—'} ms`}
         >
           <QualityBars level={s.level} title={s.level ? t.session.qualityLabels[s.level - 1] : undefined} />
@@ -593,8 +594,13 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
           <StatRow label={t.session.fpsShort} value={s.fps != null ? `${s.fps}${s.hostFps != null ? ` / ${s.hostFps}` : ''}` : '—'} />
           <StatRow label={t.session.bitrate} value={s.bitrateKbps == null ? '—' : s.bitrateKbps < 1000 ? `${s.bitrateKbps} kbps` : `${(s.bitrateKbps / 1000).toFixed(2)} Mbps`} />
           <StatRow label={t.session.resolution} value={s.width ? `${s.width}×${s.height}` : '—'} />
-          <StatRow label={t.session.route} value={s.route === 'relay' ? t.session.relay : s.route === 'p2p' ? t.session.p2p : '—'} />
-          <StatRow label="Perda" value={s.packetLoss != null ? `${(s.packetLoss * 100).toFixed(1)}%` : '—'} />
+          <StatRow
+            label={t.session.route}
+            value={s.route === 'relay' ? (s.relayProtocol ? t.session.relayVia(s.relayProtocol) : t.session.relay) : s.route === 'p2p' ? t.session.p2p : '—'}
+          />
+          <StatRow label={t.session.loss} value={s.packetLoss != null ? `${(s.packetLoss * 100).toFixed(1)}%` : '—'} />
+          <StatRow label={t.session.jitter} value={s.jitterMs != null ? `${s.jitterMs} ms` : '—'} />
+          <StatRow label={t.session.received} value={s.bytesReceived != null ? formatBytes(s.bytesReceived) : '—'} />
           {s.encodeMs != null && <StatRow label="Encode" value={`${s.encodeMs.toFixed?.(1) ?? s.encodeMs} ms`} />}
         </div>
       )}

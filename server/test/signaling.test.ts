@@ -6,7 +6,7 @@ const clients: WsClient[] = [];
 const PERMS = { input: true, files: false, chat: true };
 
 beforeAll(async () => {
-  srv = await startServer({ pendingTimeoutMs: 400, peerGraceMs: 400 });
+  srv = await startServer({ pendingTimeoutMs: 400, peerGraceMs: 400, metricsMinIntervalMs: 50 });
 });
 afterAll(async () => {
   clients.forEach((c) => c.close());
@@ -104,6 +104,38 @@ describe('fluxo completo de sessão', () => {
     const a = await api(srv.base, 'GET', '/api/v1/audit', undefined, host.token);
     expect(a.body.events.find((e: any) => e.event === 'client.auth_failed')).toMatchObject({ sessionId, detail: { attempts: 1 } });
     hws.send({ type: 'end', sessionId });
+  });
+});
+
+describe('métricas de qualidade da sessão', () => {
+  it('viewer informa rota/latência/perda; servidor agrega e expõe no histórico', async () => {
+    const { host, vws, hws } = await pair();
+    const { sessionId } = await request(vws, hws, host.deviceId);
+    // Antes do aceite: ignorado.
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 999 } });
+    hws.send({ type: 'accept', sessionId, permissions: PERMS });
+    await vws.next('session_started');
+    await hws.next('session_started');
+    // Só o viewer informa.
+    hws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 1 } });
+    expect((await hws.next('error')).code).toBe('NOT_FOUND');
+    // Dado inválido é recusado.
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'satellite' } });
+    expect((await vws.next('error')).code).toBe('BAD_REQUEST');
+
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 20, lossPct: 0, jitterMs: 2, bytesReceived: 1000 } });
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 500 } }); // rajada: descartada
+    await sleep(80);
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'relay', relayProtocol: 'tls', rttMs: 40, lossPct: 2, jitterMs: 4, bytesReceived: 5000 } });
+    await sleep(80);
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'relay', relayProtocol: null, rttMs: null, bytesReceived: 4000 } });
+    await sleep(100);
+    vws.send({ type: 'end', sessionId });
+    await hws.next('session_ended');
+
+    const expected = { route: 'relay', relayProtocol: 'tls', rttAvgMs: 30, rttMaxMs: 40, lossAvgPct: 1, jitterAvgMs: 3, bytesReceived: 5000, samples: 3 };
+    const hist = await api(srv.base, 'GET', '/api/v1/sessions?limit=5', undefined, host.token);
+    expect(hist.body.sessions.find((x: any) => x.id === sessionId).metrics).toEqual(expected);
   });
 });
 

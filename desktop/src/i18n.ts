@@ -165,6 +165,10 @@ export const t = {
     route: 'Rota',
     p2p: 'P2P direto',
     relay: 'Via relay (TURN)',
+    relayVia: (proto: string) => `Via relay (TURN/${proto.toUpperCase()})`,
+    loss: 'Perda',
+    jitter: 'Jitter',
+    received: 'Recebido',
     viewOnly: 'Somente visualização',
     viewOnlyHint: 'O proprietário não permitiu controle de mouse e teclado.',
     keyboardCaptured: 'Teclado capturado — clique fora da tela para liberar',
@@ -250,6 +254,9 @@ export const t = {
     incoming: 'Entrada',
     start: 'Início',
     duration: 'Duração',
+    connection: 'Conexão',
+    connectionHint: (max: number | null, loss: number | null, jitter: number | null) =>
+      `Latência máxima ${max ?? '—'} ms · perda média ${loss ?? '—'}% · jitter médio ${jitter ?? '—'} ms`,
     result: 'Resultado',
     status: {
       pending: 'Pendente',
@@ -297,6 +304,9 @@ export const t = {
     themes: { system: 'Sistema', light: 'Claro', dark: 'Escuro' },
     launchOnStartup: 'Iniciar com o Windows',
     launchOnStartupHint: 'Mantém o BreakDesk disponível para receber conexões.',
+    forceRelay: 'Sempre usar relay (TURN)',
+    forceRelayHint:
+      'Nunca conecta direto (P2P): todo o tráfego passa pelo servidor de relay, cifrado de ponta a ponta. Esconde o IP deste computador e ajuda em redes restritas, com um pouco mais de latência.',
     desktopOnly: 'Disponível apenas no aplicativo desktop.',
     qualityPreset: 'Preset padrão',
     fps: 'Taxa de quadros padrão',

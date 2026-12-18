@@ -59,14 +59,19 @@ sem esperar o token expirar. Papéis: `admin` (gerencia tudo), `technician` (ate
 Erros REST: status HTTP + `{error: CODE, message}`.
 
 `SessionRow`: `{id, viewerId, hostId, viewerName, hostName, mode, status, role:'viewer'|'host',
-createdAt, acceptedAt, endedAt, durationSec, endReason}`.
+createdAt, acceptedAt, endedAt, durationSec, endReason, metrics}` (sem `role` em `/admin/sessions`).
+`metrics`: `null` se a sessão não chegou a conectar; senão `{route:'p2p'|'relay', relayProtocol:'udp'|'tcp'|'tls'|null,
+rttAvgMs, rttMaxMs, lossAvgPct, jitterAvgMs, bytesReceived, samples}` (agregado das amostras do viewer, §3).
 `status ∈ pending|active|rejected|cancelled|timeout|ended`. `mode ∈ attended|password`.
 
 `AuditRow`: `{id, at, event, actorDevice, sessionId, ip, detail}`.
 
 TURN (coturn `use-auth-secret`): `username = "${expiryEpochSec}:${deviceId}"`,
 `credential = base64(HMAC-SHA1(TURN_SECRET, username))`, ttl 6 h.
-Variáveis: `STUN_URLS`, `TURN_URLS` (separadas por vírgula), `TURN_SECRET`.
+Variáveis: `STUN_URLS`, `TURN_URLS` (separadas por vírgula), `TURN_SECRET`. `STUN_URLS=none` desliga o
+STUN (vazio = `stun.l.google.com`); o servidor não sobe com `turn:`/`turns:` em `STUN_URLS` nem com
+URLs que não sejam `turn:`/`turns:` em `TURN_URLS`. Produção: `turn:` UDP e TCP na 3478 e
+`turns:turn.<domínio>:443?transport=tcp` (TLS na 443, separado do HTTPS por SNI — `infra/README.md`).
 
 ## 3. Sinalização — WebSocket `/ws?token=<device jwt>`
 
@@ -88,6 +93,7 @@ Servidor envia ping de protocolo a cada 25 s; sem pong em 60 s → derruba.
 | `{type:'reject', sessionId, reason?}` | host | pending → `rejected` (`reason` ex.: `user`, `busy`, `not_allowed`) |
 | `{type:'signal', sessionId, data}` | qualquer parte da sessão ativa | repassado ao par |
 | `{type:'end', sessionId, reason?}` | qualquer parte | → `ended` |
+| `{type:'metrics', sessionId, metrics:{route, relayProtocol?, rttMs?, lossPct?, jitterMs?, bytesReceived?}}` | viewer da sessão ativa | amostra de qualidade (a cada 10 s e ao encerrar). O servidor acumula médias/máximos na sessão e grava em `sessions`; amostras com menos de 4 s de intervalo são descartadas em silêncio |
 | `{type:'audit', sessionId?, event, detail?}` | qualquer | grava evento de auditoria `client.<event>` |
 
 ### Servidor → cliente
@@ -222,6 +228,7 @@ Eventos (`listen`):
   "deviceName": "",
   "theme": "system",
   "launchOnStartup": false,
+  "forceRelay": false,
   "quality": "auto", "fps": 30,
   "audioEnabled": false,
   "defaultPermissions": {"input": true, "files": true, "chat": true},
@@ -243,3 +250,6 @@ Eventos (`listen`):
 - A senha temporária é gerada pelo CSPRNG (alfabeto sem caracteres ambíguos) e **nunca** é gravada em disco.
 - `hasPermanentPassword` é somente leitura (derivado do hash Argon2id guardado à parte em `secrets.json`, campo `permanentHash`).
 - `allowedDeviceIds`: se não vazio, só esses IDs podem pedir acesso.
+- `forceRelay`: usa só candidatos relay (TURN) — como host (`iceTransportPolicy` do webrtc-rs) e como
+  viewer (`iceTransportPolicy:'relay'`). Esconde o IP do outro lado e atravessa redes restritas.
+  No agente headless: `--force-relay` / `BREAKDESK_FORCE_RELAY=1`.

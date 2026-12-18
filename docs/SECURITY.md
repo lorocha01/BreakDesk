@@ -32,6 +32,8 @@
 | Senhas | Argon2id (contas no servidor; senha permanente de acesso só no host). Senha temporária só em memória; comparação em tempo constante |
 | Tokens | JWT HS256 de curta duração (dispositivo 12 h, usuário 7 d) |
 | TURN | Credenciais efêmeras (TURN REST API, HMAC com segredo compartilhado com o coturn) |
+| TURN sobre TLS (porta 443) | Host (Rust) verifica o certificado do relay pelo repositório do sistema (`rustls-platform-verifier`), incluindo o nome; navegador/WebView pelo próprio verificador. O HAProxy só lê o SNI e não decifra nada |
+| IP real atrás do proxy | HAProxy → Caddy com cabeçalho PROXY v2, aceito só de `127.0.0.1`/redes privadas; o servidor confia em `X-Forwarded-For` apenas com `TRUST_PROXY=true` |
 
 ## Proteções contra abuso
 
@@ -49,6 +51,11 @@
   gravados apenas na pasta escolhida; nomes duplicados recebem sufixo.
 - coturn configurado com `denied-peer-ip` para faixas privadas (evita uso do relay para atacar a
   rede interna do servidor), sem multicast e sem CLI.
+- **Sempre usar relay** (`forceRelay` no app, `--force-relay` no agente): o computador nunca expõe
+  candidatos diretos (IP local ou público) ao outro lado; todo o tráfego passa pelo TURN, ainda
+  cifrado de ponta a ponta.
+- Métricas de qualidade só são aceitas do viewer da própria sessão ativa e com intervalo mínimo
+  (4 s); valores fora de faixa são recusados pela validação do servidor.
 
 ## Auditoria
 

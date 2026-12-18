@@ -73,6 +73,10 @@ async function runScenario(browser, { name, relayOnly }) {
   await page.waitForFunction(() => Number(document.querySelector('[data-testid=quality-indicator]')?.dataset.level) > 0, null, { timeout: 15000 });
   const route = await page.getAttribute('[data-testid=quality-indicator]', 'data-route');
   check(route === (relayOnly ? 'relay' : 'p2p'), `rota detectada: ${route}`);
+  if (process.env.EXPECT_RELAY_PROTOCOL) {
+    const proto = await page.getAttribute('[data-testid=quality-indicator]', 'data-relay-protocol');
+    check(proto === process.env.EXPECT_RELAY_PROTOCOL, `transporte até o relay: ${proto} (esperado ${process.env.EXPECT_RELAY_PROTOCOL})`);
+  }
 
   // Frames chegando continuamente
   const f1 = await page.evaluate(() => document.querySelector('[data-testid=remote-video]').getVideoPlaybackQuality().totalVideoFrames);
@@ -175,11 +179,17 @@ async function runScenario(browser, { name, relayOnly }) {
     await page.screenshot({ path: path.join(OUT, `historico-${name}.png`) });
   }
   check(okHist, 'histórico registra a sessão com o host');
+  // Métricas informadas pelo viewer e agregadas no servidor (rota, protocolo do relay, latência).
+  const conn = (await page.locator('[data-testid=sessions-table] tbody tr').first().locator('[data-testid=session-connection]').innerText()).trim();
+  const wantConn = relayOnly ? `Relay${process.env.EXPECT_RELAY_PROTOCOL ? ` ${process.env.EXPECT_RELAY_PROTOCOL.toUpperCase()}` : ''}` : 'P2P';
+  check(conn.startsWith(wantConn) && / · \d+ ms$/.test(conn), `histórico mostra a conexão medida: "${conn}"`);
   await ctx.close();
 }
 
 (async () => {
-  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream'] });
+  // CHROMIUM_EXTRA_ARGS: argumentos extras separados por "|" (ex.: mapa de DNS do teste de rede restrita).
+  const extra = (process.env.CHROMIUM_EXTRA_ARGS || '').split('|').filter(Boolean);
+  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', ...extra] });
   try {
     if (!process.env.ONLY_RELAY) await runScenario(browser, { name: 'p2p', relayOnly: false });
     if (!process.env.ONLY_P2P) await runScenario(browser, { name: 'relay', relayOnly: true });

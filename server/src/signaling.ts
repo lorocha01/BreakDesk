@@ -8,6 +8,7 @@ import type { Audit } from './audit.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import type { Tokens } from './tokens.js';
+import { accumulate, MetricsSchema, metricsParams, UPDATE_METRICS_SQL, type MetricsAcc } from './sessionMetrics.js';
 import { iceServersFor } from './turn.js';
 
 /* ------------------------------------------------------------------ tipos */
@@ -53,6 +54,7 @@ interface Session {
   permissions: Permissions | null;
   pendingTimer?: NodeJS.Timeout;
   graceTimers: Map<string, NodeJS.Timeout>;
+  metrics?: MetricsAcc;
 }
 
 export const WS_CLOSE_REPLACED = 4001;
@@ -89,6 +91,7 @@ const ClientMsg = z.discriminatedUnion('type', [
     data: z.looseObject({ kind: z.string().min(1).max(32) }),
   }),
   z.object({ type: z.literal('end'), sessionId: SessionId, reason: z.string().max(40).optional() }),
+  z.object({ type: z.literal('metrics'), sessionId: SessionId, metrics: MetricsSchema }),
   z.object({
     type: z.literal('audit'),
     sessionId: SessionId.optional(),
@@ -412,6 +415,18 @@ export class SignalingHub {
             { actorDevice: me, ip: conn.ip },
           );
         }
+        return;
+      }
+      case 'metrics': {
+        // Só o viewer de uma sessão ativa informa; amostras em excesso são descartadas em silêncio.
+        const s = this.sessionFor(conn, msg.sessionId, 'viewer');
+        if (!s || s.status !== 'active') return;
+        const now = Date.now();
+        if (s.metrics && now - s.metrics.lastAt < this.cfg.metricsMinIntervalMs) return;
+        s.metrics = accumulate(s.metrics, msg.metrics, now);
+        await this.db.query(UPDATE_METRICS_SQL, metricsParams(s.id, s.metrics)).catch((e) => {
+          this.log.warn({ err: e, sessionId: s.id }, 'falha ao gravar métricas');
+        });
         return;
       }
       case 'audit': {

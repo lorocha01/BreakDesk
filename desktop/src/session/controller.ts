@@ -307,6 +307,7 @@ class Controller {
   endViewer(reason = 'user'): void {
     const v = getApp().viewer;
     if (!v) return;
+    this.viewer?.reportMetrics(); // última amostra antes do fim (o servidor processa em ordem)
     this.send({ type: 'end', sessionId: v.sessionId, reason });
     this.finishViewer(reason);
   }
@@ -374,6 +375,8 @@ class Controller {
         this.finishViewer(reason, message);
       },
       onChat: (text) => platform.notify(t.notif.chatFrom(p.peer.name || p.peer.deviceId), text),
+      forceRelay: getApp().settings.forceRelay,
+      sendMetrics: (metrics) => this.send({ type: 'metrics', sessionId, metrics }),
     });
     this.viewer = vs;
     vs.start();

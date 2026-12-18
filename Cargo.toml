@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["core", "desktop/src-tauri"]
+# Cópia com patch, testada à parte: cargo test --manifest-path third_party/webrtc-ice/Cargo.toml
+exclude = ["third_party/webrtc-ice"]
 
 [workspace.package]
 version = "0.1.0"
@@ -31,3 +33,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.image]
 opt-level = 3
+
+# webrtc-ice com suporte a TURN sobre TCP/TLS (ver third_party/webrtc-ice/PATCHES.md)
+[patch.crates-io]
+webrtc-ice = { path = "third_party/webrtc-ice" }

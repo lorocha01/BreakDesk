@@ -120,12 +120,13 @@ function SessionsTable({ rows, loading }: { rows: SessionRow[] | null; loading: 
             <th>{t.history.direction}</th>
             <th>{t.history.start}</th>
             <th>{t.history.duration}</th>
+            <th>{t.history.connection}</th>
             <th>{t.history.result}</th>
             <th aria-label="Ações" />
           </tr>
         </thead>
         {!rows ? (
-          <LoadingRows cols={6} />
+          <LoadingRows cols={7} />
         ) : (
           <tbody>
             {rows.map((r) => {
@@ -152,6 +153,19 @@ function SessionsTable({ rows, loading }: { rows: SessionRow[] | null; loading: 
                   </td>
                   <td className="tabular nowrap">{formatDateTime(r.acceptedAt ?? r.createdAt)}</td>
                   <td className="tabular nowrap">{formatDuration(r.durationSec)}</td>
+                  <td className="nowrap" data-testid="session-connection">
+                    {r.metrics?.route ? (
+                      <span
+                        className="subtle small tabular"
+                        title={t.history.connectionHint(r.metrics.rttMaxMs, r.metrics.lossAvgPct, r.metrics.jitterAvgMs)}
+                      >
+                        {r.metrics.route === 'p2p' ? 'P2P' : `Relay${r.metrics.relayProtocol ? ` ${r.metrics.relayProtocol.toUpperCase()}` : ''}`}
+                        {r.metrics.rttAvgMs != null && ` · ${r.metrics.rttAvgMs} ms`}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td>
                     <div className="cell-status">
                       {statusBadge(r)}

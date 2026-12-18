@@ -287,6 +287,14 @@ Cada fase termina com testes automatizados e um roteiro de teste manual entre do
 - TURN/TLS na porta 443; métricas de rota, latência e perda.
 - Captura DXGI/WGC e H.264 pelo Media Foundation (hardware).
 
+> **Status (em andamento):**
+> - TURN/TLS na 443 — **entregue**. HAProxy separa HTTPS e TURN/TLS pelo SNI; patch no
+>   `webrtc-ice` (`third_party/`) para o host alocar relay por TCP/TLS; opção "Sempre usar relay".
+>   Testado de ponta a ponta numa rede simulada que só libera TCP 443 (`e2e/run-restricted.sh`).
+> - Métricas de rota, latência e perda — **entregue**: painel da sessão (rota com protocolo do
+>   relay, latência, perda, jitter, dados recebidos), amostras enviadas ao servidor e histórico.
+> - Captura DXGI e H.264 pelo Media Foundation — em andamento.
+
 **Fase 3: recursos adicionais**
 - `breakdesk-service` (serviço Windows SYSTEM): telas seguras, reinício remoto com reconexão.
 - Áudio (WASAPI loopback + Opus).

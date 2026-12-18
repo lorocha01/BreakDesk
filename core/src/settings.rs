@@ -84,6 +84,8 @@ pub struct Settings {
     pub access: AccessSettings,
     pub receive_dir: String,
     pub auto_update: bool,
+    /// Always connect through the relay (TURN): hides this computer's IP from the other side.
+    pub force_relay: bool,
     /// deviceId → base64 public key pinned on first use (TOFU).
     pub trusted_keys: BTreeMap<String, String>,
     /// Unknown keys written by newer UIs are preserved.
@@ -105,6 +107,7 @@ impl Default for Settings {
             access: AccessSettings::default(),
             receive_dir: String::new(),
             auto_update: true,
+            force_relay: false,
             trusted_keys: BTreeMap::new(),
             extra: BTreeMap::new(),
         }

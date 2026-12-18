@@ -3,12 +3,14 @@
 #   - rendezvous: IDs, autenticação, sinalização e histórico (servidor BreakDesk + PostgreSQL)
 #   - relay: TURN (coturn) para quando os computadores não conseguem conexão direta
 #   - HTTPS automático (Caddy + Let's Encrypt)
+#   - porta 443 compartilhada (HAProxy): HTTPS e TURN sobre TLS, para redes que só liberam HTTPS
 #
 # Uso (na VPS, dentro da pasta do projeto):
 #   sudo infra/instalar-servidor.sh                       # sem domínio: usa <ip>.sslip.io
 #   sudo infra/instalar-servidor.sh remoto.empresa.com.br   # com domínio próprio
 #
-# Com domínio próprio, crie antes um registro DNS "A" apontando o domínio para o IP da VPS.
+# Com domínio próprio, crie antes os registros DNS "A" do domínio e de turn.<domínio>
+# apontando para o IP da VPS (o segundo é o relay TURN/TLS na porta 443).
 # Rodar de novo é seguro: mantém as senhas já geradas (.env) e atualiza os contêineres.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -45,6 +47,18 @@ else
   sed -i "s|^BREAKDESK_DOMAIN=.*|BREAKDESK_DOMAIN=$DOMAIN|" .env
 fi
 
+# Relay TURN sobre TLS na 443: precisa de um nome próprio (o HAProxy separa pelo SNI).
+TURN_HOST="$( sed -n 's/^TURN_TLS_HOST=//p' .env )"
+TURN_HOST="${TURN_HOST:-turn.$DOMAIN}"
+grep -q '^TURN_TLS_HOST=' .env && sed -i "s|^TURN_TLS_HOST=.*|TURN_TLS_HOST=$TURN_HOST|" .env || echo "TURN_TLS_HOST=$TURN_HOST" >> .env
+sed -i '/^TURN_URLS=/d' .env
+TURN_DNS_OK=1
+if ! getent ahostsv4 "$TURN_HOST" | awk '{print $1}' | grep -qx "$PUBLIC_IP"; then
+  TURN_DNS_OK=""
+  # Sem o DNS do nome do relay, os apps recebem só TURN em UDP/TCP 3478.
+  echo "TURN_URLS=turn:$DOMAIN:3478?transport=udp,turn:$DOMAIN:3478?transport=tcp" >> .env
+fi
+
 # VPS atrás de NAT 1:1 (AWS, GCP, Azure, Oracle): o TURN precisa anunciar o IP público.
 if [ -n "$PRIVATE_IP" ] && [ "$PRIVATE_IP" != "$PUBLIC_IP" ]; then
   sed -i "s|^TURN_EXTERNAL_IP=.*|TURN_EXTERNAL_IP=$PUBLIC_IP/$PRIVATE_IP|" .env
@@ -53,7 +67,7 @@ fi
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   echo "==> Liberando portas no firewall (ufw)"
   ufw allow 80/tcp && ufw allow 443/tcp
-  ufw allow 3478/tcp && ufw allow 3478/udp && ufw allow 5349/tcp
+  ufw allow 3478/tcp && ufw allow 3478/udp
   ufw allow 49160:49200/udp
 fi
 
@@ -74,8 +88,22 @@ if [ -z "$ok" ]; then
   exit 1
 fi
 
-# O TURN sobre TLS (5349) usa o certificado emitido pelo Caddy: reinicia agora que ele existe.
-docker compose restart coturn >/dev/null
+# O TURN sobre TLS usa o certificado de $TURN_HOST emitido pelo Caddy: espera ele existir e
+# reinicia o coturn para carregá-lo.
+TURN_TLS=""
+if [ -n "$TURN_DNS_OK" ]; then
+  CERT="/data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$TURN_HOST/$TURN_HOST.crt"
+  for _ in $(seq 1 36); do
+    docker compose exec -T caddy test -f "$CERT" && break
+    sleep 5
+  done
+  docker compose restart coturn >/dev/null
+  sleep 3
+  if echo | timeout 10 openssl s_client -connect "$PUBLIC_IP:443" -servername "$TURN_HOST" 2>/dev/null \
+      | grep -q "CN *= *$TURN_HOST\|subject=.*$TURN_HOST"; then
+    TURN_TLS=1
+  fi
+fi
 
 cat <<MSG
 
@@ -83,9 +111,11 @@ cat <<MSG
  Servidor público do BreakDesk pronto!
 
    Endereço:  https://$DOMAIN
+   Relay TURN/TLS na 443:  $( [ -n "$TURN_TLS" ] && echo "ativo ($TURN_HOST)" || echo "INATIVO" )
 
  Portas que precisam estar abertas no painel da VPS (firewall do provedor):
-   TCP 80, 443, 3478, 5349   e   UDP 3478, 49160-49200
+   TCP 80, 443, 3478   e   UDP 3478, 49160-49200
+$( [ -z "$TURN_TLS" ] && printf '\n Para ativar o relay na 443 (redes que só liberam HTTPS): crie o registro DNS\n   %s  ->  %s  e rode este script de novo.\n' "$TURN_HOST" "$PUBLIC_IP" )
 
  Para gerar o instalador do app já configurado com este servidor:
    BREAKDESK_SERVER=https://$DOMAIN installer/windows/build.sh

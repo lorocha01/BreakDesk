@@ -5,6 +5,7 @@ import type { AppContext, Role } from '../context.js';
 import { requireUser, ROLES } from '../context.js';
 import type { DbClient } from '../db.js';
 import { HttpError } from '../errors.js';
+import { METRIC_COLS, publicMetrics } from '../sessionMetrics.js';
 import { ARGON, Email, publicUser, USER_COLS, UserPassword, type UserRow } from './account.js';
 
 /**
@@ -248,7 +249,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext): Promis
     await requireUser(ctx, req, READERS);
     const { limit } = Limit(100, 500).parse(req.query);
     const r = await db.query(
-      `SELECT id, viewer_id, host_id, viewer_name, host_name, mode, status, created_at, accepted_at, ended_at, duration_sec, end_reason
+      `SELECT id, viewer_id, host_id, viewer_name, host_name, mode, status, created_at, accepted_at, ended_at, duration_sec, end_reason, ${METRIC_COLS}
          FROM sessions ORDER BY created_at DESC LIMIT $1`,
       [limit],
     );
@@ -266,6 +267,7 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext): Promis
         endedAt: s.ended_at,
         durationSec: s.duration_sec,
         endReason: s.end_reason,
+        metrics: publicMetrics(s),
       })),
     };
   });

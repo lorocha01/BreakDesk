@@ -562,6 +562,7 @@ async fn host_start(
         receive_dir: settings.receive_dir_path(),
         quality: settings.quality,
         fps: settings.fps,
+        force_relay: settings.force_relay,
         store: Some(state.store.clone()),
         input: state.input.clone(),
     };

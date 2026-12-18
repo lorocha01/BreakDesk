@@ -270,6 +270,17 @@ function GeneralSection({ settings, update }: { settings: Settings; update: (p: 
           }}
         />
       </Row>
+      <Row title={t.settings.forceRelay} hint={t.settings.forceRelayHint}>
+        <Switch
+          checked={settings.forceRelay}
+          label={t.settings.forceRelay}
+          onChange={(forceRelay) => {
+            update({ forceRelay });
+            toast('success', t.settings.saved);
+          }}
+          testId="setting-force-relay"
+        />
+      </Row>
     </Section>
   );
 }

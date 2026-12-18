@@ -84,6 +84,7 @@ export type ClientMessage =
   | { type: 'reject'; sessionId: string; reason?: string }
   | { type: 'signal'; sessionId: string; data: SignalData }
   | { type: 'end'; sessionId: string; reason?: string }
+  | { type: 'metrics'; sessionId: string; metrics: SessionMetrics }
   | { type: 'audit'; sessionId?: string; event: string; detail?: unknown };
 
 export interface Monitor {
@@ -158,11 +159,23 @@ export type FilesMsg =
   | { op: 'file_end'; id: number; fileIndex: number }
   | { op: 'cancel'; id: number };
 
+/** Amostra de qualidade enviada pelo viewer ao servidor (PROTOCOL.md §4). */
+export interface SessionMetrics {
+  route: 'p2p' | 'relay';
+  relayProtocol: 'udp' | 'tcp' | 'tls' | null;
+  rttMs: number | null;
+  lossPct: number | null;
+  jitterMs: number | null;
+  bytesReceived: number | null;
+}
+
 export interface Settings {
   serverUrl: string;
   deviceName: string;
   theme: 'system' | 'light' | 'dark';
   launchOnStartup: boolean;
+  /** Só relay TURN (nunca P2P direto): esconde o IP dos dois lados e atravessa redes restritas. */
+  forceRelay: boolean;
   quality: QualityPreset;
   fps: number;
   audioEnabled: boolean;
@@ -205,6 +218,17 @@ export interface SessionRow {
   endedAt: string | null;
   durationSec: number | null;
   endReason: string | null;
+  /** Qualidade agregada informada pelo viewer; `null` se a sessão não chegou a conectar. */
+  metrics?: {
+    route: 'p2p' | 'relay' | null;
+    relayProtocol: 'udp' | 'tcp' | 'tls' | null;
+    rttAvgMs: number | null;
+    rttMaxMs: number | null;
+    lossAvgPct: number | null;
+    jitterAvgMs: number | null;
+    bytesReceived: number | null;
+    samples: number;
+  } | null;
 }
 
 export interface AuditRow {
@@ -239,6 +263,7 @@ export function defaultSettings(): Settings {
     deviceName: '',
     theme: 'system',
     launchOnStartup: false,
+    forceRelay: false,
     quality: 'auto',
     fps: 30,
     audioEnabled: false,

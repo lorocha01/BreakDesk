@@ -27,6 +27,7 @@ use webrtc::interceptor::registry::Registry;
 use webrtc::media::Sample;
 use webrtc::peer_connection::configuration::RTCConfiguration;
 use webrtc::peer_connection::offer_answer_options::RTCOfferOptions;
+use webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy;
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 use webrtc::peer_connection::signaling_state::RTCSignalingState;
 use webrtc::peer_connection::RTCPeerConnection;
@@ -135,6 +136,9 @@ pub struct HostConfig {
     pub receive_dir: PathBuf,
     pub quality: QualityPreset,
     pub fps: u32,
+    /// Only relay (TURN) candidates: hides this computer's IP from the viewer and works
+    /// where only the relay is reachable (e.g. TURN over TLS on port 443).
+    pub force_relay: bool,
     pub store: Option<Arc<Store>>,
     pub input: InputHandle,
 }
@@ -552,6 +556,11 @@ impl Inner {
                     credential: s.credential.clone().unwrap_or_default(),
                 })
                 .collect(),
+            ice_transport_policy: if self.cfg.force_relay {
+                RTCIceTransportPolicy::Relay
+            } else {
+                RTCIceTransportPolicy::All
+            },
             ..Default::default()
         };
         let pc = Arc::new(api.new_peer_connection(config).await?);
