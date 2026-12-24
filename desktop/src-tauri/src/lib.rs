@@ -200,13 +200,22 @@ fn app_log(app: AppHandle, level: String, message: String) {
 
 fn write_log(app: &AppHandle, level: &str, message: &str) {
     use std::io::Write;
-    let Ok(dir) = app.path().app_config_dir() else { return };
+    let Ok(dir) = app.path().app_config_dir() else {
+        return;
+    };
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("nexo.log");
-    if std::fs::metadata(&path).map(|m| m.len() > 1 << 20).unwrap_or(false) {
+    if std::fs::metadata(&path)
+        .map(|m| m.len() > 1 << 20)
+        .unwrap_or(false)
+    {
         let _ = std::fs::rename(&path, dir.join("nexo.old.log"));
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -267,17 +276,38 @@ fn discover_blocking(timeout: std::time::Duration) -> anyhow::Result<Vec<serde_j
             Ok(r) => r,
             // No Windows, a procura enviada a uma porta fechada (ex.: 127.0.0.1 sem servidor)
             // volta como WSAECONNRESET; isso não pode encerrar a escuta das respostas da rede.
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::Interrupted) => continue,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionRefused
+                        | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue
+            }
             Err(_) => break,
         };
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else { continue };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else {
+            continue;
+        };
         if v.get("nexo").and_then(|x| x.as_u64()) != Some(1) {
             continue;
         }
-        let Some(port) = v.get("port").and_then(|x| x.as_u64()) else { continue };
-        let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let Some(port) = v.get("port").and_then(|x| x.as_u64()) else {
+            continue;
+        };
+        let id = v
+            .get("id")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
         let local = from.ip().is_loopback();
-        let host = if local { "localhost".to_string() } else { from.ip().to_string() };
+        let host = if local {
+            "localhost".to_string()
+        } else {
+            from.ip().to_string()
+        };
         let url = format!("http://{host}:{port}");
         // Só aceita endereço público https:// (anunciado pelo PC servidor com acesso pela internet).
         let public_url = v
