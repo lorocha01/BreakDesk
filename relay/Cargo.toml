@@ -1,0 +1,17 @@
+[package]
+name = "nexo-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Relay TURN/UDP do Nexo para o modo \"PC como servidor\" (sem VPS)"
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+parking_lot = "0.12"
+ring = "0.17"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "io-std"] }
+# Mesma família de versões do webrtc usado pelo nexo-core.
+turn = "=0.17.2"
+webrtc-util = { version = "=0.17.2", default-features = false, features = ["conn"] }

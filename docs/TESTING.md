@@ -4,8 +4,9 @@
 
 | Suíte | Comando | O que cobre |
 |---|---|---|
-| Servidor (29 testes, PostgreSQL real) | `cd server && npm test` | Registro idempotente, desafio/assinatura Ed25519, tokens, contas e bloqueio de login, credenciais TURN (HMAC conferido), fluxo completo de sinalização com dois WebSockets (connect → incoming → accept → relay → end), recusa, cancelamento, timeout, alvo offline, rate limits, substituição de socket, retomada e `peer_lost`, histórico com duração e auditoria |
+| Servidor (31 testes, PostgreSQL real) | `cd server && npm test` | Registro idempotente, desafio/assinatura Ed25519, tokens, contas e bloqueio de login, credenciais TURN (HMAC conferido), fluxo completo de sinalização com dois WebSockets (connect → incoming → accept → relay → end), recusa, cancelamento, timeout, alvo offline, rate limits, substituição de socket, retomada e `peer_lost`, histórico com duração e auditoria |
 | Núcleo Rust (28 testes) | `cargo test -p nexo-core` | Vetor RFC 8032, fingerprint, conversão BT.601/escala, IDR H.264, mapa de teclas, sanitização de caminhos, cabeçalho de quadros, bloqueio de senha, formato das configurações |
+| Relay (10 testes) | `cargo test -p nexo-relay` | Credenciais, tráfego entre duas alocações sem hairpin NAT, bloqueio da rede interna, pacotes inválidos e gigantes, limites |
 | Sessão de host em processo | `DISPLAY=:99 cargo test -p nexo-core --test host_session` | Motor de host contra um viewer webrtc-rs: senha errada/certa, ping, chat, listagem, upload, upload malicioso `../` bloqueado, download recursivo, RTP H.264 real |
 | UI (viewer web) contra host simulado | `node desktop/tests/e2e-viewer-fakehost.cjs` | Toda a UI do viewer, incluindo protocolo de arquivos e chat |
 | **E2E real** | `e2e/run.sh` e `HOST_KIND=desktop e2e/run.sh` | Ver abaixo |
@@ -19,6 +20,10 @@ Depois a interface web real é aberta no Chromium (Playwright) e roda dois cená
 - **p2p**: conexão direta.
 - **relay**: o viewer só pode usar candidatos TURN (`iceTransportPolicy: 'relay'`), simulando
   redes que não permitem conexão direta. O tráfego passa pelo coturn.
+
+Com `SERVER_KIND=pc e2e/run.sh`, o servidor é o do PC Windows (`iniciar.mjs`, banco embutido e
+`nexo-relay` no lugar do coturn), com um IP público que não responde: o cenário relay só passa se
+o relay ligar as duas pontas internamente.
 
 Em cada cenário (12 verificações, 24 no total):
 1. Viewer registra e fica online.

@@ -6,6 +6,7 @@
 // Configuração em <dados>/config.json: publicDomain, duckdnsToken, httpsPort (443),
 // ou tlsCertFile/tlsKeyFile para usar um certificado próprio.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve4 } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -167,25 +168,26 @@ function startProxy({ key, cert }, httpsPort, localPort, log) {
  * Liga o acesso pela internet. Não bloqueia o servidor local: erros são registrados e o
  * servidor continua atendendo a rede local normalmente.
  */
-export async function startInternet({ cfg, dataDir, localPort, log = console.log }) {
+export async function startInternet({ cfg, dataDir, localPort, onPublicIp = () => {}, log = console.log }) {
   const url = publicUrlOf(cfg);
   if (!url) return null;
   const httpsPort = Number(cfg.httpsPort || 443);
 
-  if (isDuckDns(cfg.publicDomain) && cfg.duckdnsToken) {
-    const tick = async () => {
-      try {
-        const lines = await duckdns(cfg, { ip: '' });
-        return lines[1];
-      } catch (e) {
-        log(`DuckDNS: ${e.message}`);
-        return null;
-      }
-    };
-    const ip = await tick();
-    if (ip) log(`Endereço ${cfg.publicDomain} -> ${ip}`);
-    setInterval(tick, 5 * 60_000).unref();
-  }
+  // IP público atual: atualiza (DuckDNS) ou só consulta (domínio próprio) a cada 5 min.
+  const duck = isDuckDns(cfg.publicDomain) && cfg.duckdnsToken;
+  const tick = async () => {
+    try {
+      const ip = duck ? (await duckdns(cfg, { ip: '' }))[1] : (await resolve4(cfg.publicDomain))[0];
+      if (ip) onPublicIp(ip);
+      return ip;
+    } catch (e) {
+      log(`${duck ? 'DuckDNS' : 'DNS'}: ${e.message}`);
+      return null;
+    }
+  };
+  const ip = await tick();
+  if (ip) log(`Endereço ${cfg.publicDomain} -> ${ip}`);
+  setInterval(tick, 5 * 60_000).unref();
 
   const creds = await ensureCertificate(cfg, dataDir, log);
   const server = await startProxy(creds, httpsPort, localPort, log);

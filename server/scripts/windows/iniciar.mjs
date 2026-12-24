@@ -8,6 +8,7 @@ import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { publicUrlOf, startInternet } from './internet.mjs';
+import { startRelay } from './relay.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Dados graváveis pelo usuário (a pasta de instalação em Arquivos de Programas é só leitura).
@@ -34,9 +35,24 @@ process.env.DATABASE_URL ??= 'pglite:' + path.join(dataDir, 'db');
 process.env.MIGRATE_ON_START ??= 'true';
 process.env.NEXO_INSTANCE_ID ??= cfg.instanceId;
 process.env.LOG_LEVEL ??= 'warn';
+const publicUrl = publicUrlOf(cfg);
+// Relay próprio (nexo-relay), só com acesso pela internet ligado. Quem definir `turnUrls` e
+// `turnSecret` no config.json usa um TURN externo no lugar dele.
+const relayBin = process.env.NEXO_RELAY_BIN || path.join(here, 'nexo-relay.exe');
+const turnPort = Number(cfg.turnPort || 3478);
+const ownRelay = Boolean(publicUrl && !cfg.turnUrls && !process.env.TURN_URLS && existsSync(relayBin));
+if (ownRelay) {
+  if (!cfg.turnSecret) {
+    cfg.turnSecret = randomBytes(32).toString('hex');
+    writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+  }
+  process.env.TURN_URLS = `turn:${cfg.publicDomain}:${turnPort}?transport=udp`;
+  process.env.TURN_LOCAL_PORT ??= String(turnPort);
+  // O relay confere a validade também nas renovações: cobre sessões longas.
+  process.env.TURN_TTL_SEC ??= String(24 * 3600);
+}
 if (cfg.turnUrls) process.env.TURN_URLS ??= cfg.turnUrls;
 if (cfg.turnSecret) process.env.TURN_SECRET ??= cfg.turnSecret;
-const publicUrl = publicUrlOf(cfg);
 if (publicUrl) {
   // Anunciado na descoberta da rede local: os apps aprendem o endereço da internet sozinhos.
   process.env.NEXO_PUBLIC_URL ??= publicUrl;
@@ -65,7 +81,10 @@ console.log('');
 
 if (publicUrl) {
   const log = (m) => console.log('  [internet] ' + m);
-  startInternet({ cfg, dataDir, localPort: port, log }).then(
+  const relay = ownRelay
+    ? startRelay({ bin: relayBin, secret: process.env.TURN_SECRET, realm: cfg.publicDomain, port: turnPort, log })
+    : null;
+  startInternet({ cfg, dataDir, localPort: port, onPublicIp: (ip) => relay?.setPublicIp(ip), log }).then(
     () => log('Pronto: ' + publicUrl),
     (e) => {
       log('Acesso pela internet indisponível: ' + e.message);

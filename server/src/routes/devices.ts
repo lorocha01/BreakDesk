@@ -5,7 +5,7 @@ import { requireAuth } from '../context.js';
 import { fingerprint, newDeviceId, parsePublicKey, randomB64, verifyEd25519 } from '../crypto.js';
 import { HttpError } from '../errors.js';
 import { SlidingWindowLimiter } from '../ratelimit.js';
-import { iceServersFor } from '../turn.js';
+import { iceServersFor, lanTurnUrl } from '../turn.js';
 
 const RegisterBody = z.object({
   publicKey: z.string().min(40).max(64),
@@ -132,7 +132,7 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
 
   app.get('/ice', async (req) => {
     const deviceId = await requireAuth(ctx, req, 'device');
-    return iceServersFor(cfg, deviceId);
+    return iceServersFor(cfg, deviceId, lanTurnUrl(cfg, req.raw));
   });
 
   app.get('/sessions', async (req) => {

@@ -256,3 +256,26 @@ describe('limite de tamanho de mensagem', () => {
     expect(await c.closed()).toBe(1009);
   });
 });
+
+describe('relay local (PC como servidor)', () => {
+  it('session_started entrega o endereço interno do relay a quem está na rede', async () => {
+    const s = await startServer({ turnLocalPort: 3478 });
+    const open: WsClient[] = [];
+    try {
+      const viewer = await newDevice(s.base);
+      const host = await newDevice(s.base);
+      const vws = await WsClient.open(s.wsBase, viewer.token);
+      const hws = await WsClient.open(s.wsBase, host.token);
+      open.push(vws, hws);
+      const { sessionId } = await request(vws, hws, host.deviceId);
+      hws.send({ type: 'accept', sessionId, permissions: PERMS });
+      for (const c of open) {
+        const m = await c.next('session_started');
+        expect(m.iceServers.find((x: any) => x.username).urls).toEqual(['turn:127.0.0.1:3478?transport=udp']);
+      }
+    } finally {
+      open.forEach((c) => c.close());
+      await s.close();
+    }
+  });
+});

@@ -13,6 +13,8 @@ export interface Config {
   turnUrls: string[];
   stunUrls: string[];
   turnTtlSec: number;
+  /** Porta do relay local (PC como servidor): quem está na rede o acessa pelo endereço interno. */
+  turnLocalPort: number | null;
   corsOrigins: string[];
   trustProxy: boolean | string;
   /** Tempos do hub de sinalização (configuráveis para testes). */
@@ -59,6 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     turnUrls: list(env.TURN_URLS, []),
     stunUrls: list(env.STUN_URLS, ['stun:stun.l.google.com:19302']),
     turnTtlSec: Number(env.TURN_TTL_SEC ?? 6 * 3600),
+    turnLocalPort: env.TURN_LOCAL_PORT ? Number(env.TURN_LOCAL_PORT) : null,
     corsOrigins: list(env.CORS_ORIGINS, DEFAULT_ORIGINS),
     trustProxy: tp === undefined || tp === '' ? false : tp === 'true' ? true : tp === 'false' ? false : tp,
     pendingTimeoutMs: 60_000,

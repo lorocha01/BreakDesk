@@ -3363,6 +3363,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexo-relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "parking_lot",
+ "ring",
+ "tokio",
+ "turn",
+ "webrtc-util",
+]
+
+[[package]]
 name = "nix"
 version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

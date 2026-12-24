@@ -3,9 +3,9 @@ name: desktop
 on:
   push:
     branches: [main]
-    paths: ["core/**", "desktop/**", "Cargo.toml", "Cargo.lock", ".github/workflows/desktop-build.yml"]
+    paths: ["core/**", "desktop/**", "relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/desktop-build.yml"]
   pull_request:
-    paths: ["core/**", "desktop/**", "Cargo.toml", "Cargo.lock", ".github/workflows/desktop-build.yml"]
+    paths: ["core/**", "desktop/**", "relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/desktop-build.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -35,8 +35,11 @@ jobs:
           mkdir -p desktop/dist && [ -f desktop/dist/index.html ] || echo '<!doctype html>' > desktop/dist/index.html
           cargo clippy -p nexo-core --features hostd --all-targets -- -D warnings
           cargo clippy -p nexo-desktop -- -D warnings
+          cargo clippy -p nexo-relay --all-targets -- -D warnings
       - name: unit + integration tests (with a virtual display for real capture/H.264)
         run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo test -p nexo-core --features hostd
+      - name: relay tests
+        run: cargo test -p nexo-relay
       - name: capture/encode self-test
         run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p nexo-core --features hostd --bin nexo-hostd -- --selftest 30
 
@@ -57,6 +60,8 @@ jobs:
         run: npm ci
       - name: Core tests (Windows input/capture code paths)
         run: cargo test -p nexo-core
+      - name: Relay tests (Windows UDP semantics)
+        run: cargo test -p nexo-relay
       - name: Build installers
         working-directory: desktop
         env:

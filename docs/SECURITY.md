@@ -38,6 +38,9 @@
   gravados apenas na pasta escolhida; nomes duplicados recebem sufixo.
 - coturn configurado com `denied-peer-ip` para faixas privadas (evita uso do relay para atacar a
   rede interna do servidor), sem multicast e sem CLI.
+- `nexo-relay` (PC como servidor): mesmas faixas negadas; do próprio IP público, só aceita portas de
+  alocações ativas, entregues internamente. Limites: 200 alocações, 12 por dispositivo e 100
+  requisições de controle por segundo. Recebe só o `TURN_SECRET`, por variável de ambiente.
 
 ## Auditoria
 

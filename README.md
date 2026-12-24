@@ -34,6 +34,7 @@ relay TURN quando não permite.
 server/     Backend Node/TypeScript: identidade, autenticação, sinalização, sessões, TURN, histórico
 infra/      Docker Compose: PostgreSQL + servidor + coturn + Caddy (TLS)
 core/       Núcleo Rust: captura, H.264, WebRTC (host), entrada, arquivos + agente nexo-hostd
+relay/      Relay TURN para o modo "PC como servidor" (nexo-relay, embutido no instalador)
 desktop/    App Tauri 2: UI React/TS (src/) + shell nativo (src-tauri/)
 e2e/        Teste ponta a ponta real (servidor + coturn + host real + UI no Chromium)
 docs/       ARCHITECTURE · PROTOCOL · SECURITY · TESTING · screenshots
@@ -77,6 +78,11 @@ Visual Studio Build Tools (C++) e o WebView2 (já incluso no Windows 11).
 
    Na rede local, os apps encontram o servidor sozinhos (descoberta UDP 41234).
 
+   **Acesso pela internet sem VPS:** no PC servidor, abra "Configurar acesso pela internet" e
+   encaminhe duas portas no roteador para ele: **TCP 443** (HTTPS) e **UDP 3478** (relay, para
+   4G, CGNAT do lado do cliente e redes que bloqueiam conexão direta). Redes que bloqueiam todo
+   o UDP precisam da VPS, que também oferece TURN sobre TCP/TLS.
+
 4. Agente não supervisionado sem interface (servidores, máquinas sem monitor físico):
 
    ```bash
@@ -103,6 +109,14 @@ e2e/run.sh
 
 ```bash
 HOST_KIND=desktop e2e/run.sh
+```
+
+```bash
+SERVER_KIND=pc e2e/run.sh
+```
+
+```bash
+cargo test -p nexo-relay
 ```
 
 Os testes ponta a ponta usam o host real e a interface real, por P2P e por relay TURN.

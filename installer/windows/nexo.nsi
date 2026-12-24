@@ -108,10 +108,12 @@ SectionEnd
 
 Section /o "Servidor Nexo (apenas 1 computador da rede)" SecServer
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
+  nsExec::Exec 'taskkill /IM nexo-relay.exe /F'
   SetOutPath "$INSTDIR\Servidor"
   File /r "staging\server\*.*"
   DetailPrint "Liberando o servidor no Firewall do Windows..."
   !insertmacro FirewallRule "Nexo Servidor" "$INSTDIR\Servidor\node\node.exe"
+  !insertmacro FirewallRule "Nexo Relay" "$INSTDIR\Servidor\nexo-relay.exe"
   CreateShortcut "$SMPROGRAMS\Nexo\Servidor Nexo.lnk" "$INSTDIR\Servidor\Iniciar servidor Nexo.bat" "" "$INSTDIR\nexo.ico"
   CreateShortcut "$SMPROGRAMS\Nexo\Configurar acesso pela internet.lnk" "$INSTDIR\Servidor\Configurar acesso pela internet.bat" "" "$INSTDIR\nexo.ico"
   CreateShortcut "$DESKTOP\Servidor Nexo.lnk" "$INSTDIR\Servidor\Iniciar servidor Nexo.bat" "" "$INSTDIR\nexo.ico"
@@ -135,8 +137,10 @@ Section "Uninstall"
   SetRegView 64
   nsExec::Exec 'taskkill /IM Nexo.exe /F'
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
+  nsExec::Exec 'taskkill /IM nexo-relay.exe /F'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="Nexo"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="Nexo Servidor"'
+  nsExec::Exec 'netsh advfirewall firewall delete rule name="Nexo Relay"'
   Delete "$DESKTOP\Nexo.lnk"
   Delete "$DESKTOP\Servidor Nexo.lnk"
   Delete "$SMSTARTUP\Servidor Nexo.lnk"

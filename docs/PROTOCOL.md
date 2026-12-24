@@ -55,6 +55,8 @@ createdAt, acceptedAt, endedAt, durationSec, endReason}`.
 TURN (coturn `use-auth-secret`): `username = "${expiryEpochSec}:${deviceId}"`,
 `credential = base64(HMAC-SHA1(TURN_SECRET, username))`, ttl 6 h.
 Variáveis: `STUN_URLS`, `TURN_URLS` (separadas por vírgula), `TURN_SECRET`.
+Com `TURN_LOCAL_PORT` (PC como servidor), quem conecta direto pela rede local recebe
+`turn:<endereço interno do servidor>:<porta>` no lugar de `TURN_URLS`; ttl 24 h nesse modo.
 
 ## 3. Sinalização — WebSocket `/ws?token=<device jwt>`
 

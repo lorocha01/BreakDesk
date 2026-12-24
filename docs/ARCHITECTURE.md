@@ -30,6 +30,7 @@
 |---|---|---|
 | `server/` | Node 22, TypeScript, Fastify 5, ws, pg, Argon2id, JWT | Registro de dispositivos (ID de 9 dígitos), autenticação por desafio Ed25519, contas de usuário, sinalização WebSocket, máquina de estados de sessão, credenciais TURN, histórico e auditoria |
 | `infra/` | Docker Compose, PostgreSQL 16, coturn, Caddy | Implantação em um servidor com domínio e TLS automático |
+| `relay/` | Rust (`nexo-relay`, crate `turn` do webrtc-rs) | TURN/UDP do modo "PC como servidor". Iniciado e vigiado por `server/scripts/windows/relay.mjs`; reinicia quando o IP público muda. Usa uma porta só (UDP 3478): o tráfego entre duas alocações é ligado internamente |
 | `core/` | Rust (`nexo-core`) | Identidade, captura de tela multi-monitor, conversão de cor, codificação H.264, WebRTC (host), injeção de entrada, transferência de arquivos, autenticação não supervisionada, auditoria local. Binário `nexo-hostd`: agente headless não supervisionado |
 | `desktop/src-tauri` | Rust, Tauri 2 | Shell nativo: comandos/eventos entre UI e núcleo, bandeja, janela indicadora de sessão, inicialização com o sistema, instância única, atualizador |
 | `desktop/src` | React 19, TypeScript, Vite | Interface (tela inicial, sessão remota, arquivos, chat, histórico, configurações), cliente de sinalização, viewer WebRTC, orquestração do host. Também roda em navegador comum como *web viewer* |

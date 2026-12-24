@@ -22,6 +22,8 @@ if [ -z "${SKIP_APP_BUILD:-}" ]; then
   (cd "$ROOT" && CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
     cargo build --release --target x86_64-pc-windows-gnu -p nexo-desktop --features tauri/custom-protocol)
 fi
+(cd "$ROOT" && CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+  cargo build --release --target x86_64-pc-windows-gnu -p nexo-relay)
 REL="$ROOT/target/x86_64-pc-windows-gnu/release"
 cp "$REL/nexo.exe" "$STAGE/app/Nexo.exe"
 cp "$REL/WebView2Loader.dll" "$STAGE/app/"
@@ -32,7 +34,8 @@ echo "[2/4] Servidor (Node portátil + banco embutido)"
 (cd "$ROOT/server" && npm run -s build)
 cp -r "$ROOT/server/dist" "$ROOT/server/migrations" "$ROOT/server/package.json" "$ROOT/server/package-lock.json" "$STAGE/server/"
 W="$ROOT/server/scripts/windows"
-cp "$W/iniciar.mjs" "$W/internet.mjs" "$W/configurar-internet.mjs" "$W/Iniciar servidor Nexo.bat" "$W/Configurar acesso pela internet.bat" "$STAGE/server/"
+cp "$REL/nexo-relay.exe" "$STAGE/server/"
+cp "$W/iniciar.mjs" "$W/internet.mjs" "$W/relay.mjs" "$W/configurar-internet.mjs" "$W/Iniciar servidor Nexo.bat" "$W/Configurar acesso pela internet.bat" "$STAGE/server/"
 (cd "$STAGE/server" && npm ci --omit=dev --os=win32 --cpu=x64 --silent && rm -f package-lock.json)
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/nexo-installer"; mkdir -p "$CACHE"
 [ -f "$CACHE/node-$NODE_VER.exe" ] || {
