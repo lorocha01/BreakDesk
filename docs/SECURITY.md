@@ -1,11 +1,18 @@
-# Nexo — Modelo de segurança
+# BreakDesk — Modelo de segurança
 
 ## Princípios
 
-1. **Consentimento explícito.** Nenhuma sessão começa sem o proprietário aceitar o pedido na
-   tela, exceto no modo não supervisionado, que precisa ser **ligado manualmente**, exige
-   **senha** (Argon2id, guardada só no computador acessado) e pode ser restrito a uma lista
-   de IDs autorizados.
+1. **Consentimento explícito.** Nenhuma tela é transmitida e nenhuma entrada é aceita sem
+   autorização de quem controla o computador acessado, de uma destas formas (configurável em
+   Configurações → Segurança → "Como aceitar conexões"):
+   - **senha temporária** que o usuário vê na tela e repassa ao técnico — gerada pelo CSPRNG do
+     sistema (alfabeto sem caracteres ambíguos, 6–12 caracteres), mantida **só na memória**,
+     renovada ao fim de cada sessão em que foi usada e após bloqueio por tentativas;
+   - **aceite na tela** (botões Aceitar/Recusar com as permissões da sessão);
+   - **senha permanente** para acesso sem ninguém na frente do computador — precisa ser
+     **definida manualmente** pelo responsável, é guardada apenas como hash Argon2id em
+     `secrets.json` e pode ser desligada ("Senhas aceitas") ou removida a qualquer momento.
+   O acesso pode ainda ser restrito a uma lista de IDs autorizados.
 2. **Visibilidade permanente.** Enquanto houver sessão, o computador acessado mostra uma
    janela indicadora sempre visível (ID/nome de quem acessa, tempo, chat e botão **Encerrar**)
    e o ícone da bandeja muda. Não existe modo oculto.
@@ -22,29 +29,43 @@
 | Mídia e dados entre computadores | WebRTC: DTLS-SRTP (vídeo) e SCTP sobre DTLS (controle, arquivos, chat) — ponta a ponta, inclusive via TURN (o relay só vê pacotes cifrados) |
 | Identidade de dispositivo | Ed25519 (ed25519-dalek no Rust, @noble/ed25519 no web viewer). Chave privada nunca sai do dispositivo |
 | Anti-MITM do servidor de sinalização | SDP (que contém a impressão digital DTLS) é **assinado** com a chave Ed25519 do dispositivo; o par verifica e faz *pinning* TOFU por ID. Troca de chave de um ID conhecido gera alerta e a conexão é recusada até o usuário confiar de novo |
-| Senhas | Argon2id (contas no servidor; senha de acesso não supervisionado só no host) |
+| Senhas | Argon2id (contas no servidor; senha permanente de acesso só no host). Senha temporária só em memória; comparação em tempo constante |
 | Tokens | JWT HS256 de curta duração (dispositivo 12 h, usuário 7 d) |
 | TURN | Credenciais efêmeras (TURN REST API, HMAC com segredo compartilhado com o coturn) |
+| TURN sobre TLS (porta 443) | Host (Rust) verifica o certificado do relay pelo repositório do sistema (`rustls-platform-verifier`), incluindo o nome; navegador/WebView pelo próprio verificador. O HAProxy só lê o SNI e não decifra nada |
+| IP real atrás do proxy | HAProxy → Caddy com cabeçalho PROXY v2, aceito só de `127.0.0.1`/redes privadas; o servidor confia em `X-Forwarded-For` apenas com `TRUST_PROXY=true` |
 
 ## Proteções contra abuso
 
 - Rate limit: registro (20/h por IP), pedidos de conexão (10/min por dispositivo, 3 pendentes por host),
   login (bloqueio após 5 falhas em 15 min por e-mail+IP).
-- Senha não supervisionada: 5 tentativas erradas por ID de origem → bloqueio de 15 min no host;
-  a senha trafega apenas pelo canal WebRTC cifrado (o servidor nunca a vê).
+- Senhas de acesso: 5 tentativas erradas por ID de origem → bloqueio de 15 min no host e nova
+  senha temporária; a senha trafega apenas pelo canal WebRTC cifrado (o servidor nunca a vê).
+  Sessão que aguarda senha expira em 180 s.
+- Contas no servidor: a 1ª conta vira administradora; o cadastro aberto fica **desligado** por
+  padrão (`ALLOW_SELF_REGISTER`). Papéis e conta ativa são conferidos no banco a cada requisição,
+  então desativar um técnico corta o acesso na hora. Não é possível remover o último administrador.
 - Pedidos pendentes expiram em 60 s; nenhum vídeo é enviado e nenhuma entrada é aceita antes
   da autorização.
 - Transferência de arquivos: caminhos recebidos são sanitizados (sem `..`, sem caminhos absolutos),
   gravados apenas na pasta escolhida; nomes duplicados recebem sufixo.
 - coturn configurado com `denied-peer-ip` para faixas privadas (evita uso do relay para atacar a
   rede interna do servidor), sem multicast e sem CLI.
+- **Sempre usar relay** (`forceRelay` no app, `--force-relay` no agente): o computador nunca expõe
+  candidatos diretos (IP local ou público) ao outro lado; todo o tráfego passa pelo TURN, ainda
+  cifrado de ponta a ponta.
+- Métricas de qualidade só são aceitas do viewer da própria sessão ativa e com intervalo mínimo
+  (4 s); valores fora de faixa são recusados pela validação do servidor.
 
 ## Auditoria
 
 - Servidor: tabela `audit_log` (registro de dispositivo, autenticação, login/falha, pedidos,
   aceite/recusa, fim de sessão com duração e motivo, eventos relatados pelos clientes).
-- Host: arquivo local JSONL com pedidos recebidos, aceites, recusas, falhas de senha, transferências
-  de arquivos e encerramentos — visível em Histórico → Auditoria.
+- Servidor (administração): criação/alteração de unidades, usuários (sem registrar senhas) e dispositivos.
+- Host: arquivo local JSONL com pedidos recebidos, aceites (na tela ou por senha, com o tipo de
+  senha), recusas, falhas de senha, renovação da senha temporária, definição/remoção da senha
+  permanente, mudanças nas regras de acesso, transferências de arquivos e encerramentos —
+  visível em Histórico → Auditoria local. A senha em si nunca é registrada.
 
 ## Notas legais / operacionais
 
@@ -52,4 +73,7 @@
   MPEG LA paga pela Cisco (que cobre apenas os binários oficiais baixados da Cisco). Para
   distribuição comercial, baixe o binário oficial em tempo de execução ou use o codificador
   H.264 do Windows (Media Foundation), cujas royalties são cobertas pela licença do Windows.
-- Use o Nexo apenas em computadores próprios ou com autorização do proprietário.
+  Desde a Fase 2 o host no Windows já usa o Media Foundation por padrão; o OpenH264 só entra
+  quando não há nenhum MFT H.264 utilizável (ex.: Windows N sem o Media Feature Pack) ou com
+  `BREAKDESK_ENCODER=openh264`. O painel de estatísticas mostra qual codificador está em uso.
+- Use o BreakDesk apenas em computadores próprios ou com autorização do proprietário.

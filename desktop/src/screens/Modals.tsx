@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertOctagon, Fingerprint, Loader2, ShieldAlert, ShieldCheck, XCircle, Clock, KeyRound } from 'lucide-react';
+import { AlertOctagon, Fingerprint, Loader2, ShieldAlert, ShieldCheck, XCircle, Clock } from 'lucide-react';
 import { t } from '../i18n';
 import { formatId } from '../lib/format';
 import { controller } from '../session/controller';
@@ -29,7 +29,7 @@ export function IncomingModal() {
             <div className="modal-title" id="incoming-title">
               {t.incoming.title}
             </div>
-            <div className="modal-sub">{t.incoming.subtitle}</div>
+            <div className="modal-sub">{req.mode === 'password' ? t.incoming.subtitlePassword : t.incoming.subtitle}</div>
           </div>
         </div>
         <div className="incoming-peer">
@@ -87,7 +87,7 @@ export function IncomingModal() {
         </button>
         <button className="btn btn-gradient" onClick={() => controller.host.accept(req.sessionId, perms)} data-testid="incoming-accept">
           {t.incoming.accept}
-          <span className="btn-meta tabular">{left}s</span>
+          {req.mode === 'attended' && <span className="btn-meta tabular">{left}s</span>}
         </button>
       </div>
     </Modal>
@@ -100,7 +100,7 @@ export function OutgoingModal() {
   const waiting = o.status === 'sending' || o.status === 'pending';
   const close = () => controller.cancelOutgoing();
   let icon = <Loader2 className="spin" />;
-  let title: string = o.mode === 'unattended' ? t.outgoing.waitingUnattended : t.outgoing.waiting;
+  let title: string = t.outgoing.waiting;
   let hint: string = t.outgoing.waitingHint(formatId(o.targetId));
   let tone = 'brand';
   if (o.status === 'rejected') {
@@ -129,7 +129,7 @@ export function OutgoingModal() {
               <span className="ring r2" />
             </>
           )}
-          <span className="outgoing-icon">{o.mode === 'unattended' && waiting ? <KeyRound /> : icon}</span>
+          <span className="outgoing-icon">{icon}</span>
         </div>
         <div className="modal-title" id="outgoing-title" data-testid="outgoing-status" data-status={o.status}>
           {title}
@@ -156,9 +156,9 @@ export function OutgoingModal() {
             <button
               className="btn btn-primary"
               onClick={() => {
-                const { targetId, mode } = o;
+                const { targetId } = o;
                 controller.cancelOutgoing();
-                controller.connect(targetId, mode);
+                controller.connect(targetId);
               }}
             >
               {t.outgoing.tryAgain}

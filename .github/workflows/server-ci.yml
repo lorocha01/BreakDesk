@@ -16,17 +16,17 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: nexo
-          POSTGRES_PASSWORD: nexo
-          POSTGRES_DB: nexo
+          POSTGRES_USER: breakdesk
+          POSTGRES_PASSWORD: breakdesk
+          POSTGRES_DB: breakdesk
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U nexo -d nexo"
+          --health-cmd "pg_isready -U breakdesk -d breakdesk"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
     env:
-      DATABASE_URL: postgres://nexo:nexo@localhost:5432/nexo
+      DATABASE_URL: postgres://breakdesk:breakdesk@localhost:5432/breakdesk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build da imagem do servidor
-        run: docker build -t nexo-server:ci server
+        run: docker build -t breakdesk-server:ci server
       - name: Validar docker-compose
         working-directory: infra
         run: |

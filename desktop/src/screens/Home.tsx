@@ -14,14 +14,16 @@ import {
   UserCheck,
   Info,
   Clock,
+  Eye,
+  EyeOff,
+  RefreshCw,
 } from 'lucide-react';
 import { t } from '../i18n';
 import { formatId, formatRelative, isValidId, digitsOnly } from '../lib/format';
 import { platform } from '../platform';
 import { controller } from '../session/controller';
-import { removeRecent, toast, updateRecent, useApp, type RecentDevice } from '../store/app';
-import type { Mode } from '../net/protocol';
-import { Avatar, EmptyState, Segmented, Skeleton, usePopover } from '../components/ui';
+import { removeRecent, setApp, toast, updateRecent, useApp, type RecentDevice } from '../store/app';
+import { Avatar, EmptyState, Skeleton, usePopover } from '../components/ui';
 import { HostingCard } from './HostingCard';
 
 export function Home() {
@@ -41,7 +43,7 @@ export function Home() {
 function IdCard() {
   const deviceId = useApp((s) => s.deviceId);
   const identity = useApp((s) => s.identity);
-  const settings = useApp((s) => s.settings);
+  const access = useApp((s) => s.settings.access);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     if (!deviceId) return;
@@ -57,8 +59,8 @@ function IdCard() {
           {t.home.thisComputer}
         </span>
         {platform.canHost ? (
-          <span className="badge success">
-            <ShieldCheck /> {settings.unattended.enabled ? t.home.modeUnattended : t.home.modeAttended}
+          <span className="badge success" title={t.settings.approvalModeHints[access.approvalMode]}>
+            <ShieldCheck /> {t.home.approvalBadge[access.approvalMode]}
           </span>
         ) : (
           <span className="badge brand">{t.home.webBadge}</span>
@@ -86,6 +88,7 @@ function IdCard() {
           {copied ? t.home.copied : t.home.copy}
         </button>
       </div>
+      {platform.canHost && <TempPasswordRow />}
       <p className="id-hint">{platform.canHost ? t.home.idHint : t.home.hostingNotSupported}</p>
       <div className="id-meta">
         <span title={t.home.fingerprint}>
@@ -103,10 +106,86 @@ function IdCard() {
   );
 }
 
+/** Senha temporária: gerada no núcleo Rust (CSPRNG), mantida só em memória e nunca enviada ao servidor. */
+function TempPasswordRow() {
+  const password = useApp((s) => s.tempPassword);
+  const access = useApp((s) => s.settings.access);
+  const [visible, setVisible] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [spin, setSpin] = useState(false);
+
+  if (access.approvalMode === 'click') {
+    return (
+      <div className="pw-row pw-row-note" data-testid="temp-password-off">
+        <UserCheck />
+        <span>{t.home.approvalClickOnly}</span>
+      </div>
+    );
+  }
+  if (!password) {
+    return (
+      <div className="pw-row pw-row-note" data-testid="temp-password-off">
+        <KeyRound />
+        <span>{access.passwordUse === 'permanent' ? t.home.permanentOnly : t.home.tempDisabled}</span>
+      </div>
+    );
+  }
+  const copy = async () => {
+    await platform.copyText(password);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+  const renew = async () => {
+    setSpin(true);
+    try {
+      setApp({ tempPassword: await platform.renewTempPassword() });
+      toast('success', t.home.passwordRenewed);
+    } finally {
+      setTimeout(() => setSpin(false), 500);
+    }
+  };
+  return (
+    <div className="pw-block">
+      <div className="id-label">{t.home.tempPassword}</div>
+      <div className="pw-row">
+        <span
+          className={`pw-value mono${visible ? '' : ' masked'}`}
+          data-testid="temp-password"
+          data-password={password}
+          aria-label={t.home.tempPassword}
+        >
+          {visible ? password : '•'.repeat(password.length)}
+        </span>
+        <div className="pw-actions">
+          <button
+            className="icon-btn"
+            onClick={() => setVisible((v) => !v)}
+            title={visible ? t.home.hidePassword : t.home.showPassword}
+            aria-label={visible ? t.home.hidePassword : t.home.showPassword}
+          >
+            {visible ? <EyeOff /> : <Eye />}
+          </button>
+          <button className="icon-btn" onClick={renew} title={t.home.renewPassword} aria-label={t.home.renewPassword} data-testid="renew-password">
+            <RefreshCw className={spin ? 'spin-once' : ''} />
+          </button>
+          <button
+            className={`btn btn-secondary copy-btn${copied ? ' copied' : ''}`}
+            onClick={copy}
+            data-testid="copy-password"
+            aria-label={t.home.copyPassword}
+          >
+            {copied ? <Check /> : <Copy />}
+            {copied ? t.home.copied : t.home.copyPassword}
+          </button>
+        </div>
+      </div>
+      {access.tempRotate && <div className="field-hint">{t.home.tempRotateHint}</div>}
+    </div>
+  );
+}
+
 function ConnectCard() {
   const [value, setValue] = useState('');
-  const [mode, setMode] = useState<Mode>('attended');
-  const [password, setPassword] = useState('');
   const [touched, setTouched] = useState(false);
   const conn = useApp((s) => s.conn);
   const busy = useApp((s) => !!s.outgoing || !!s.viewer);
@@ -123,7 +202,7 @@ function ConnectCard() {
       inputRef.current?.focus();
       return;
     }
-    controller.connect(value, mode, mode === 'unattended' ? password : undefined);
+    controller.connect(value);
   };
 
   return (
@@ -155,36 +234,10 @@ function ConnectCard() {
           />
         </div>
         <div className="field-error-slot">{error && <div className="field-error">{error}</div>}</div>
-        <Segmented<Mode>
-          block
-          value={mode}
-          onChange={setMode}
-          testId="mode-toggle"
-          options={[
-            { value: 'attended', label: t.home.modeAttended, icon: <UserCheck />, title: t.home.modeAttendedHint },
-            { value: 'unattended', label: t.home.modeUnattended, icon: <KeyRound />, title: t.home.modeUnattendedHint },
-          ]}
-        />
-        <div className={`collapse${mode === 'unattended' ? ' open' : ''}`}>
-          <div className="collapse-inner">
-            <div className="input-group">
-              <KeyRound />
-              <input
-                className="input"
-                type="password"
-                placeholder={t.home.password}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="off"
-                data-testid="unattended-password"
-                tabIndex={mode === 'unattended' ? 0 : -1}
-              />
-            </div>
-            <p className="field-hint" style={{ marginTop: 6 }}>
-              {t.home.modeUnattendedHint}
-            </p>
-          </div>
-        </div>
+        <p className="field-hint connect-hint">
+          <KeyRound size={13} />
+          {t.home.connectHint}
+        </p>
         <button
           type="submit"
           className="btn btn-gradient btn-lg btn-block"
@@ -262,7 +315,7 @@ function RecentTile({ r }: { r: RecentDevice }) {
         <button
           className="connect-mini"
           disabled={busy}
-          onClick={() => controller.connect(r.deviceId, 'attended')}
+          onClick={() => controller.connect(r.deviceId)}
           title={t.home.connect}
           aria-label={`${t.home.connect} ${name}`}
         >

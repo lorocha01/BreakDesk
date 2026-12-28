@@ -7,6 +7,7 @@ import type { AppContext } from './context.js';
 import { createDb, type Db } from './db.js';
 import { HttpError } from './errors.js';
 import { accountRoutes } from './routes/account.js';
+import { adminRoutes } from './routes/admin.js';
 import { deviceRoutes } from './routes/devices.js';
 import { SignalingHub } from './signaling.js';
 import { Tokens } from './tokens.js';
@@ -80,6 +81,7 @@ export async function buildApp(cfg: Config, db: Db = createDb(cfg.databaseUrl), 
     async (api) => {
       await deviceRoutes(api, ctx);
       await accountRoutes(api, ctx);
+      await adminRoutes(api, ctx);
     },
     { prefix: '/api/v1' },
   );

@@ -1,12 +1,14 @@
 [workspace]
 resolver = "2"
 members = ["core", "desktop/src-tauri"]
+# Cópia com patch, testada à parte: cargo test --manifest-path third_party/webrtc-ice/Cargo.toml
+exclude = ["third_party/webrtc-ice"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "Proprietary"
-authors = ["Nexo"]
+authors = ["BreakDesk"]
 
 [profile.release]
 opt-level = 3
@@ -21,7 +23,7 @@ debug = "line-tables-only"
 debug = false
 
 # Pixel conversion and video encoding must be fast even in debug builds.
-[profile.dev.package.nexo-core]
+[profile.dev.package.breakdesk-core]
 opt-level = 2
 [profile.dev.package.openh264-sys2]
 opt-level = 3
@@ -31,3 +33,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.image]
 opt-level = 3
+
+# webrtc-ice com suporte a TURN sobre TCP/TLS (ver third_party/webrtc-ice/PATCHES.md)
+[patch.crates-io]
+webrtc-ice = { path = "third_party/webrtc-ice" }

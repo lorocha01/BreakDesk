@@ -117,12 +117,12 @@ pub fn verify(public_key_b64: &str, message: &str, signature_b64: &str) -> bool 
 
 /// Message signed to obtain a device token (§2).
 pub fn auth_message(nonce: &str, device_id: &str) -> String {
-    format!("nexo-auth-v1:{nonce}:{device_id}")
+    format!("breakdesk-auth-v1:{nonce}:{device_id}")
 }
 
 /// Message signed over an SDP offer/answer (§4).
 pub fn sdp_message(session_id: &str, kind: &str, sdp: &str) -> String {
-    format!("nexo-sdp-v1:{session_id}:{kind}:{sdp}")
+    format!("breakdesk-sdp-v1:{session_id}:{kind}:{sdp}")
 }
 
 #[cfg(test)]
@@ -149,7 +149,7 @@ mod tests {
         assert!(!verify("not-base64", &msg, &sig));
         assert_eq!(
             auth_message("bm9uY2U=", "123456789"),
-            "nexo-auth-v1:bm9uY2U=:123456789"
+            "breakdesk-auth-v1:bm9uY2U=:123456789"
         );
     }
 

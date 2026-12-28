@@ -21,8 +21,8 @@ export function HostingCard() {
       setFocusChat(true);
       document.querySelector('.hosting-card')?.scrollIntoView({ behavior: 'smooth' });
     };
-    window.addEventListener('nexo:open-host-chat', h);
-    return () => window.removeEventListener('nexo:open-host-chat', h);
+    window.addEventListener('breakdesk:open-host-chat', h);
+    return () => window.removeEventListener('breakdesk:open-host-chat', h);
   }, []);
 
   useEffect(() => {
@@ -65,9 +65,9 @@ export function HostingCard() {
               </span>
             </div>
           </div>
-          {host.mode === 'unattended' && (
+          {host.mode === 'password' && (
             <div className="hosting-note">
-              <ShieldAlert /> {t.incoming.unattended}
+              <ShieldAlert /> {host.state === 'awaiting_auth' ? t.hosting.awaitingAuth : t.hosting.byPassword}
             </div>
           )}
           <div className="eyebrow" style={{ margin: '18px 0 8px' }}>

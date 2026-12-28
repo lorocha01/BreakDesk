@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the Nexo main window and the session indicator.",
+  "description": "Permissions for the BreakDesk main window and the session indicator.",
   "windows": ["main", "indicator"],
   "permissions": [
     "core:default",

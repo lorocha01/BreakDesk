@@ -88,10 +88,22 @@ function LoadingRows({ cols }: { cols: number }) {
   );
 }
 
+/**
+ * Com senha, a sessão já nasce aceita: um "Recusar" na tela ou o tempo esgotado sem senha
+ * terminam como `ended`, mas para quem lê o histórico isso é uma recusa / expiração.
+ */
+function displayStatus(r: SessionRow): string {
+  if (r.status !== 'ended') return r.status;
+  if (r.endReason === 'rejected') return 'rejected';
+  if (r.endReason === 'auth_timeout') return 'timeout';
+  return r.status;
+}
+
 function statusBadge(r: SessionRow) {
+  const status = displayStatus(r);
   const tone =
-    r.status === 'ended' ? 'success' : r.status === 'active' ? 'brand' : r.status === 'rejected' || r.status === 'timeout' ? 'warning' : '';
-  return <span className={`badge ${tone}`}>{t.history.status[r.status] ?? r.status}</span>;
+    status === 'ended' ? 'success' : status === 'active' ? 'brand' : status === 'rejected' || status === 'timeout' ? 'warning' : '';
+  return <span className={`badge ${tone}`}>{t.history.status[status] ?? status}</span>;
 }
 
 function SessionsTable({ rows, loading }: { rows: SessionRow[] | null; loading: boolean }) {
@@ -108,12 +120,13 @@ function SessionsTable({ rows, loading }: { rows: SessionRow[] | null; loading: 
             <th>{t.history.direction}</th>
             <th>{t.history.start}</th>
             <th>{t.history.duration}</th>
+            <th>{t.history.connection}</th>
             <th>{t.history.result}</th>
             <th aria-label="Ações" />
           </tr>
         </thead>
         {!rows ? (
-          <LoadingRows cols={6} />
+          <LoadingRows cols={7} />
         ) : (
           <tbody>
             {rows.map((r) => {
@@ -136,14 +149,27 @@ function SessionsTable({ rows, loading }: { rows: SessionRow[] | null; loading: 
                       {outgoing ? <ArrowUpRight /> : <ArrowDownLeft />}
                       {outgoing ? t.history.outgoing : t.history.incoming}
                     </span>
-                    {r.mode === 'unattended' && <span className="badge" style={{ marginLeft: 6 }}>{t.home.modeUnattended}</span>}
+                    {r.mode === 'password' && <span className="badge" style={{ marginLeft: 6 }}>{t.history.byPassword}</span>}
                   </td>
                   <td className="tabular nowrap">{formatDateTime(r.acceptedAt ?? r.createdAt)}</td>
                   <td className="tabular nowrap">{formatDuration(r.durationSec)}</td>
+                  <td className="nowrap" data-testid="session-connection">
+                    {r.metrics?.route ? (
+                      <span
+                        className="subtle small tabular"
+                        title={t.history.connectionHint(r.metrics.rttMaxMs, r.metrics.lossAvgPct, r.metrics.jitterAvgMs)}
+                      >
+                        {r.metrics.route === 'p2p' ? 'P2P' : `Relay${r.metrics.relayProtocol ? ` ${r.metrics.relayProtocol.toUpperCase()}` : ''}`}
+                        {r.metrics.rttAvgMs != null && ` · ${r.metrics.rttAvgMs} ms`}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td>
                     <div className="cell-status">
                       {statusBadge(r)}
-                      {r.endReason && r.status === 'ended' && <span className="subtle small">{endReasonLabel(r.endReason)}</span>}
+                      {r.endReason && displayStatus(r) === 'ended' && <span className="subtle small">{endReasonLabel(r.endReason)}</span>}
                     </div>
                   </td>
                   <td className="cell-actions">

@@ -1,7 +1,8 @@
-# Nexo — Acesso remoto
+# BreakDesk — Acesso remoto
 
-Software de acesso remoto com identidade própria: informe o ID de 9 dígitos de outro
-computador, aguarde a autorização do proprietário e veja e controle a tela pela internet.
+Software de acesso remoto e suporte de TI com identidade própria: informe o ID de 9 dígitos de
+outro computador e a senha exibida nele (ou aguarde o aceite de quem está na frente da tela) e
+veja e controle a tela pela internet.
 O tráfego é cifrado de ponta a ponta, com conexão direta (P2P) quando a rede permite e
 relay TURN quando não permite.
 
@@ -9,10 +10,11 @@ relay TURN quando não permite.
 
 ## Funcionalidades
 
-- **Conexão:** ID permanente por dispositivo (chave Ed25519), pedido com autorização
-  explícita, aceitar ou recusar com permissões por sessão, modo não supervisionado opcional
-  (senha + lista de IDs autorizados), reconexão automática (WebSocket e ICE restart),
-  indicador de qualidade, latência e rota P2P/Relay.
+- **Conexão:** ID permanente por dispositivo (chave Ed25519) e **senha temporária** gerada a
+  cada atendimento (CSPRNG, só em memória, renovável). Liberação por senha, por aceite na
+  tela ou pelos dois; **senha permanente** opcional (hash Argon2id) para acesso sem ninguém na
+  frente do computador; lista de IDs autorizados; permissões por sessão; reconexão automática
+  (WebSocket e ICE restart); indicador de qualidade, latência e rota P2P/Relay.
 - **Controle remoto:** vídeo H.264 em tempo real, mouse e teclado completos (mapeamento por
   tecla física), atalhos especiais (Ctrl+Alt+Del, Win, Alt+Tab, Ctrl+Shift+Esc, PrintScreen),
   colar texto, ajuste automático de resolução, tela cheia, vários monitores, qualidade e FPS.
@@ -24,16 +26,21 @@ relay TURN quando não permite.
 - **Segurança:** TLS + DTLS-SRTP, SDP assinado com Ed25519 e *pinning* de chave, Argon2id,
   rate limits, bloqueio após senha errada, **janela indicadora sempre visível** com botão
   Encerrar no computador acessado. Detalhes em [docs/SECURITY.md](docs/SECURITY.md).
-- **Configurações:** iniciar com o Windows, qualidade e FPS, permissões padrão, acesso não
-  supervisionado, dispositivos autorizados, chaves confiáveis, conta, atualização automática,
+- **Configurações:** iniciar com o Windows, qualidade e FPS, permissões padrão, como aceitar
+  conexões (senha, aceite ou ambos), tamanho e renovação da senha temporária, senha
+  permanente, dispositivos autorizados, chaves confiáveis, conta, atualização automática,
   tema claro, escuro ou do sistema.
+
+- **Servidor (base do painel):** papéis `admin` / `technician` / `auditor`, unidades,
+  cadastro de técnicos pelo administrador, inventário de dispositivos (usuário do SO, último IP,
+  unidade), sessões e auditoria de todo o servidor. Detalhes em [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Estrutura
 
 ```
 server/     Backend Node/TypeScript: identidade, autenticação, sinalização, sessões, TURN, histórico
 infra/      Docker Compose: PostgreSQL + servidor + coturn + Caddy (TLS)
-core/       Núcleo Rust: captura, H.264, WebRTC (host), entrada, arquivos + agente nexo-hostd
+core/       Núcleo Rust: captura, H.264, WebRTC (host), entrada, arquivos + agente breakdesk-hostd
 desktop/    App Tauri 2: UI React/TS (src/) + shell nativo (src-tauri/)
 e2e/        Teste ponta a ponta real (servidor + coturn + host real + UI no Chromium)
 docs/       ARCHITECTURE · PROTOCOL · SECURITY · TESTING · screenshots
@@ -63,13 +70,13 @@ Visual Studio Build Tools (C++) e o WebView2 (já incluso no Windows 11).
 3. Instalador Windows (NSIS e MSI), apontando para o seu servidor:
 
    ```bash
-   cd desktop && VITE_NEXO_SERVER=https://seu-dominio npx tauri build
+   cd desktop && VITE_BREAKDESK_SERVER=https://seu-dominio npx tauri build
    ```
 
    O workflow `.github/workflows/desktop-build.yml` gera os instaladores automaticamente.
 
    **Instalador completo (gerado no Linux):** `installer/windows/build.sh` produz
-   `release/Nexo-Setup-<versão>.exe`. O instalador:
+   `release/BreakDesk-Setup-<versão>.exe`. O instalador:
    - instala o app;
    - opcionalmente instala o servidor da rede local (Node portátil e banco embutido, iniciando com o Windows);
    - cria as regras do Firewall do Windows, para que nenhum aviso apareça depois;
@@ -80,10 +87,10 @@ Visual Studio Build Tools (C++) e o WebView2 (já incluso no Windows 11).
 4. Agente não supervisionado sem interface (servidores, máquinas sem monitor físico):
 
    ```bash
-   cargo run -p nexo-core --features hostd --bin nexo-hostd -- --server https://seu-dominio --name Servidor01
+   cargo run -p breakdesk-core --features hostd --bin breakdesk-hostd -- --server https://seu-dominio --name Servidor01
    ```
 
-   A senha vai na variável `NEXO_PASSWORD`.
+   A senha vai na variável `BREAKDESK_PASSWORD`.
 
 A URL do servidor também pode ser alterada em **Configurações → Geral**.
 
@@ -94,7 +101,7 @@ cd server && npm test
 ```
 
 ```bash
-cargo test -p nexo-core
+cargo test -p breakdesk-core
 ```
 
 ```bash

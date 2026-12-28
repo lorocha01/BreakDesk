@@ -4,6 +4,7 @@ import {
   type HostControlMsg,
   type IceCandidateJson,
   type QualityPreset,
+  type SessionMetrics,
   type SessionStartedPayload,
   type SignalData,
   type ViewerControlMsg,
@@ -19,6 +20,10 @@ export interface ViewerDeps {
   /** Viewer decided the session must end (security failure, bye, …). */
   onFatal: (reason: string, message?: string) => void;
   onChat: (text: string) => void;
+  /** Envia uma amostra de qualidade ao servidor (histórico e painel administrativo). */
+  sendMetrics?: (m: SessionMetrics) => void;
+  /** Configuração "Sempre usar relay (TURN)": só candidatos relay. */
+  forceRelay?: boolean;
 }
 
 function sortH264First(codecs: RTCRtpCodec[]): RTCRtpCodec[] {
@@ -55,6 +60,7 @@ export class ViewerSession {
   private closed = false;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private metricsTimer: ReturnType<typeof setInterval> | null = null;
   private discTimer: ReturnType<typeof setTimeout> | null = null;
   private lastRestart = 0;
   private restartAttempts = 0;
@@ -77,6 +83,7 @@ export class ViewerSession {
     this.createPc();
     this.deps.sendSignal({ kind: 'ready' });
     this.statsTimer = setInterval(() => void this.pollStats(), 1000);
+    this.metricsTimer = setInterval(() => this.reportMetrics(), 10_000);
     this.pingTimer = setInterval(() => {
       this.sendControl({ t: 'ping', id: this.pingSeq++, ts: Date.now() });
     }, 2000);
@@ -96,7 +103,10 @@ export class ViewerSession {
   private createPc() {
     this.pc?.close();
     this.pendingIce = [];
-    const pc = new RTCPeerConnection({ iceServers: this.info.iceServers as RTCIceServer[] });
+    const pc = new RTCPeerConnection({
+      iceServers: this.info.iceServers as RTCIceServer[],
+      iceTransportPolicy: this.deps.forceRelay ? 'relay' : 'all',
+    });
     this.pc = pc;
     pc.onicecandidate = (ev) => {
       if (!ev.candidate || this.pc !== pc) return;
@@ -232,12 +242,14 @@ export class ViewerSession {
   private onControl(msg: HostControlMsg) {
     switch (msg.t) {
       case 'auth_required': {
+        const authMethods = msg.methods ?? ['password'];
         const pw = getApp().pendingPassword;
-        if (pw && !this.passwordTried) {
+        if (pw && !this.passwordTried && authMethods.includes('password')) {
           this.passwordTried = true;
+          patchViewer({ authMethods });
           this.authenticate(pw);
         } else {
-          patchViewer({ status: 'auth', authBusy: false });
+          patchViewer({ status: 'auth', authBusy: false, authMethods });
         }
         break;
       }
@@ -249,7 +261,11 @@ export class ViewerSession {
           patchViewer({
             status: 'auth',
             authBusy: false,
-            authError: blocked ? 'blocked' : `left:${msg.attemptsLeft ?? ''}`,
+            authError: blocked
+              ? 'blocked'
+              : msg.reason === 'not_allowed' || msg.reason === 'not_configured'
+                ? msg.reason
+                : `left:${msg.attemptsLeft ?? ''}`,
           });
         }
         break;
@@ -276,7 +292,15 @@ export class ViewerSession {
         }));
         break;
       case 'stats':
-        patchViewer((v) => ({ stats: { ...v.stats, hostFps: msg.fps, encodeMs: msg.encodeMs } }));
+        patchViewer((v) => ({
+          stats: {
+            ...v.stats,
+            hostFps: msg.fps,
+            encodeMs: msg.encodeMs,
+            hostCapture: msg.capture ?? null,
+            hostEncoder: msg.encoder ?? null,
+          },
+        }));
         break;
       case 'pong': {
         const pingMs = Math.max(0, Date.now() - msg.ts);
@@ -378,6 +402,8 @@ export class ViewerSession {
       const r = byId.get(pair.remoteCandidateId);
       const relay = l?.candidateType === 'relay' || r?.candidateType === 'relay';
       next.route = relay ? 'relay' : 'p2p';
+      const proto = l?.candidateType === 'relay' ? String(l.relayProtocol ?? '').toLowerCase() : '';
+      next.relayProtocol = proto === 'udp' || proto === 'tcp' || proto === 'tls' ? proto : null;
     }
     if (inbound) {
       next.fps = typeof inbound.framesPerSecond === 'number' ? Math.round(inbound.framesPerSecond) : next.fps ?? null;
@@ -385,6 +411,8 @@ export class ViewerSession {
       next.height = inbound.frameHeight ?? null;
       const now = performance.now();
       const bytes = inbound.bytesReceived ?? 0;
+      next.bytesReceived = bytes;
+      if (typeof inbound.jitter === 'number') next.jitterMs = Math.round(inbound.jitter * 1000);
       const lost = inbound.packetsLost ?? 0;
       const recv = inbound.packetsReceived ?? 0;
       if (this.prevBytes) {
@@ -402,10 +430,26 @@ export class ViewerSession {
     });
   }
 
+  /** Envia a amostra atual (se a rota já é conhecida). Também chamado antes de encerrar. */
+  reportMetrics(): void {
+    if (this.closed || !this.deps.sendMetrics) return;
+    const s = getApp().viewer?.stats;
+    if (!s?.route) return;
+    this.deps.sendMetrics({
+      route: s.route,
+      relayProtocol: s.relayProtocol,
+      rttMs: s.rttMs,
+      lossPct: s.packetLoss == null ? null : Math.round(s.packetLoss * 10_000) / 100,
+      jitterMs: s.jitterMs,
+      bytesReceived: s.bytesReceived,
+    });
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
     if (this.statsTimer) clearInterval(this.statsTimer);
+    if (this.metricsTimer) clearInterval(this.metricsTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.discTimer) clearTimeout(this.discTimer);
     this.files.close();

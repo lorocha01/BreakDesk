@@ -7,7 +7,11 @@ export function Logo({ size = 32, wordmark = true }: { size?: number; wordmark?:
   return (
     <span className="logo">
       <img src={logoUrl} width={size} height={size} alt="" draggable={false} />
-      {wordmark && <span className="logo-word">{t.app.name}</span>}
+      {wordmark && (
+        <span className="logo-word" aria-label={t.app.name}>
+          Break<span className="logo-word-accent">Desk</span>
+        </span>
+      )}
     </span>
   );
 }
@@ -157,8 +161,8 @@ export function QualityBars({ level, title }: { level: number; title?: string })
 }
 
 const AVATAR_GRADS = [
-  ['#6a5cff', '#4c55f0'],
-  ['#12b5a5', '#0c8f9b'],
+  ['#3b8bff', '#1e6bff'],
+  ['#0b3aa8', '#0a2a78'],
   ['#f2994a', '#eb5757'],
   ['#2f80ed', '#56ccf2'],
   ['#9b51e0', '#bb6bd9'],

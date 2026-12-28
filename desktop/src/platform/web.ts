@@ -3,8 +3,8 @@ import { defaultSettings, type LocalAuditRow, type Settings } from '../net/proto
 import { fingerprintOf, newKeypair, publicFromSecret, signEd25519, verifyEd25519 } from './crypto';
 import type { DownloadSink, Identity, Platform } from './types';
 
-const KEY_STORE = 'nexo.web.identity.v1';
-const SETTINGS_STORE = 'nexo.web.settings.v1';
+const KEY_STORE = 'breakdesk.web.identity.v1';
+const SETTINGS_STORE = 'breakdesk.web.settings.v1';
 
 let secret: Uint8Array | null = null;
 let identityCache: Identity | null = null;
@@ -80,11 +80,21 @@ export const webPlatform: Platform = {
   async saveSettings(settings) {
     localStorage.setItem(SETTINGS_STORE, JSON.stringify(settings));
   },
-  async setUnattendedPassword() {
+  // O navegador só acessa outros computadores; não recebe conexões, então não tem senhas.
+  async setPermanentPassword() {
     throw new Error('unsupported');
   },
-  async clearUnattendedPassword() {
+  async clearPermanentPassword() {
     throw new Error('unsupported');
+  },
+  async tempPassword() {
+    return null;
+  },
+  async renewTempPassword() {
+    return null;
+  },
+  async onTempPassword() {
+    return () => {};
   },
   async monitors() {
     return [];

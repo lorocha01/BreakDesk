@@ -19,7 +19,7 @@ export class Tokens {
       .setSubject(sub)
       .setIssuedAt()
       .setExpirationTime(exp)
-      .setIssuer('nexo')
+      .setIssuer('breakdesk')
       .sign(this.key);
     return { token, expiresAt: new Date(exp * 1000).toISOString() };
   }
@@ -27,7 +27,7 @@ export class Tokens {
   /** Retorna o `sub` se o token for válido e do tipo esperado; senão null. */
   async verify(token: string, typ: TokenType): Promise<string | null> {
     try {
-      const { payload } = await jwtVerify(token, this.key, { algorithms: ['HS256'], issuer: 'nexo' });
+      const { payload } = await jwtVerify(token, this.key, { algorithms: ['HS256'], issuer: 'breakdesk' });
       if (payload.typ !== typ || typeof payload.sub !== 'string') return null;
       return payload.sub;
     } catch {

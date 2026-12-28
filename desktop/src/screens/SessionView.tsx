@@ -23,7 +23,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { t } from '../i18n';
-import { clamp, formatClock, formatId } from '../lib/format';
+import { clamp, formatBytes, formatClock, formatId } from '../lib/format';
 import { platform } from '../platform';
 import { controller } from '../session/controller';
 import { patchViewer, useApp, type ViewerState } from '../store/app';
@@ -251,6 +251,7 @@ function SessionBar({
           data-testid="quality-indicator"
           data-level={s.level}
           data-route={s.route ?? ''}
+          data-relay-protocol={s.relayProtocol ?? ''}
           title={`${t.session.latency}: ${rtt ?? '—'} ms`}
         >
           <QualityBars level={s.level} title={s.level ? t.session.qualityLabels[s.level - 1] : undefined} />
@@ -593,18 +594,25 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
           <StatRow label={t.session.fpsShort} value={s.fps != null ? `${s.fps}${s.hostFps != null ? ` / ${s.hostFps}` : ''}` : '—'} />
           <StatRow label={t.session.bitrate} value={s.bitrateKbps == null ? '—' : s.bitrateKbps < 1000 ? `${s.bitrateKbps} kbps` : `${(s.bitrateKbps / 1000).toFixed(2)} Mbps`} />
           <StatRow label={t.session.resolution} value={s.width ? `${s.width}×${s.height}` : '—'} />
-          <StatRow label={t.session.route} value={s.route === 'relay' ? t.session.relay : s.route === 'p2p' ? t.session.p2p : '—'} />
-          <StatRow label="Perda" value={s.packetLoss != null ? `${(s.packetLoss * 100).toFixed(1)}%` : '—'} />
+          <StatRow
+            label={t.session.route}
+            value={s.route === 'relay' ? (s.relayProtocol ? t.session.relayVia(s.relayProtocol) : t.session.relay) : s.route === 'p2p' ? t.session.p2p : '—'}
+          />
+          <StatRow label={t.session.loss} value={s.packetLoss != null ? `${(s.packetLoss * 100).toFixed(1)}%` : '—'} />
+          <StatRow label={t.session.jitter} value={s.jitterMs != null ? `${s.jitterMs} ms` : '—'} />
+          <StatRow label={t.session.received} value={s.bytesReceived != null ? formatBytes(s.bytesReceived) : '—'} />
           {s.encodeMs != null && <StatRow label="Encode" value={`${s.encodeMs.toFixed?.(1) ?? s.encodeMs} ms`} />}
+          {s.hostCapture && <StatRow label={t.session.capture} value={s.hostCapture} testId="stat-capture" />}
+          {s.hostEncoder && <StatRow label={t.session.encoder} value={s.hostEncoder} testId="stat-encoder" />}
         </div>
       )}
     </div>
   );
 }
 
-function StatRow({ label, value }: { label: string; value: string }) {
+function StatRow({ label, value, testId }: { label: string; value: string; testId?: string }) {
   return (
-    <div className="stat-row">
+    <div className="stat-row" data-testid={testId}>
       <span>{label}</span>
       <strong className="tabular">{value}</strong>
     </div>
@@ -628,6 +636,21 @@ function AuthOverlay({ viewer }: { viewer: ViewerState }) {
   const [pw, setPw] = useState('');
   const blocked = viewer.authError === 'blocked';
   const left = viewer.authError?.startsWith('left:') ? viewer.authError.slice(5) : null;
+  const canPassword = viewer.authMethods.length === 0 || viewer.authMethods.includes('password');
+  const canClick = viewer.authMethods.includes('click');
+  const refused =
+    viewer.authError === 'not_allowed' ? t.session.authNotAllowed : viewer.authError === 'not_configured' ? t.session.authNotConfigured : null;
+  const hint = blocked
+    ? t.session.authBlocked
+    : refused
+      ? canClick
+        ? `${refused} ${t.session.authWaitOnly}`
+        : refused
+      : !canPassword
+        ? t.session.authWaitOnly
+        : canClick
+          ? t.session.authHintOrWait
+          : t.session.authHint;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!pw || blocked) return;
@@ -639,8 +662,11 @@ function AuthOverlay({ viewer }: { viewer: ViewerState }) {
       <form className="auth-card" onSubmit={submit} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
         <div className="auth-icon">{blocked ? <MonitorOff /> : <KeyRound />}</div>
         <div className="stage-msg-title">{t.session.authTitle}</div>
-        <div className="stage-msg-hint">{blocked ? t.session.authBlocked : t.session.authHint}</div>
-        {!blocked && (
+        <div className="stage-msg-hint" data-testid="auth-hint">
+          {hint}
+        </div>
+        {canClick && !blocked && !canPassword && <Loader2 className="spin" />}
+        {!blocked && canPassword && !refused && (
           <>
             <input
               className={`input${left != null ? ' invalid' : ''}`}

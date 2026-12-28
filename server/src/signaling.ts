@@ -8,11 +8,18 @@ import type { Audit } from './audit.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
 import type { Tokens } from './tokens.js';
+import { accumulate, MetricsSchema, metricsParams, UPDATE_METRICS_SQL, type MetricsAcc } from './sessionMetrics.js';
 import { iceServersFor } from './turn.js';
 
 /* ------------------------------------------------------------------ tipos */
 
-type Mode = 'attended' | 'unattended';
+/**
+ * attended: o responsável clicou em "Aceitar" antes da conexão.
+ * password: aceita automaticamente; o host libera a sessão quando o técnico prova a senha
+ * (temporária ou permanente) pelo canal de controle cifrado, ou após aceite na tela.
+ * O servidor só registra: quem decide é o host.
+ */
+type Mode = 'attended' | 'password';
 type FinalStatus = 'rejected' | 'cancelled' | 'timeout' | 'ended';
 
 export interface Permissions {
@@ -47,6 +54,7 @@ interface Session {
   permissions: Permissions | null;
   pendingTimer?: NodeJS.Timeout;
   graceTimers: Map<string, NodeJS.Timeout>;
+  metrics?: MetricsAcc;
 }
 
 export const WS_CLOSE_REPLACED = 4001;
@@ -65,11 +73,17 @@ const ClientMsg = z.discriminatedUnion('type', [
     type: z.literal('connect'),
     reqId: ReqId,
     targetId: DeviceId,
-    mode: z.enum(['attended', 'unattended']),
+    /** Obsoleto: o modo é decidido pelo host no `accept`. Aceito e ignorado por compatibilidade. */
+    mode: z.string().max(16).optional(),
     viewerName: z.string().trim().max(80).optional(),
   }),
   z.object({ type: z.literal('cancel'), sessionId: SessionId }),
-  z.object({ type: z.literal('accept'), sessionId: SessionId, permissions: PermissionsSchema }),
+  z.object({
+    type: z.literal('accept'),
+    sessionId: SessionId,
+    permissions: PermissionsSchema,
+    mode: z.enum(['attended', 'password']).default('attended'),
+  }),
   z.object({ type: z.literal('reject'), sessionId: SessionId, reason: z.string().max(40).optional() }),
   z.object({
     type: z.literal('signal'),
@@ -77,6 +91,7 @@ const ClientMsg = z.discriminatedUnion('type', [
     data: z.looseObject({ kind: z.string().min(1).max(32) }),
   }),
   z.object({ type: z.literal('end'), sessionId: SessionId, reason: z.string().max(40).optional() }),
+  z.object({ type: z.literal('metrics'), sessionId: SessionId, metrics: MetricsSchema }),
   z.object({
     type: z.literal('audit'),
     sessionId: SessionId.optional(),
@@ -335,9 +350,11 @@ export class SignalingHub {
         s.pendingTimer = undefined;
         s.status = 'active';
         s.permissions = msg.permissions;
-        await this.db.query(`UPDATE sessions SET status='active', accepted_at=now(), permissions=$2 WHERE id=$1`, [
+        s.mode = msg.mode;
+        await this.db.query(`UPDATE sessions SET status='active', accepted_at=now(), permissions=$2, mode=$3 WHERE id=$1`, [
           s.id,
           s.permissions,
+          s.mode,
         ]);
         await this.audit.write({
           event: 'session_accepted',
@@ -400,6 +417,18 @@ export class SignalingHub {
         }
         return;
       }
+      case 'metrics': {
+        // Só o viewer de uma sessão ativa informa; amostras em excesso são descartadas em silêncio.
+        const s = this.sessionFor(conn, msg.sessionId, 'viewer');
+        if (!s || s.status !== 'active') return;
+        const now = Date.now();
+        if (s.metrics && now - s.metrics.lastAt < this.cfg.metricsMinIntervalMs) return;
+        s.metrics = accumulate(s.metrics, msg.metrics, now);
+        await this.db.query(UPDATE_METRICS_SQL, metricsParams(s.id, s.metrics)).catch((e) => {
+          this.log.warn({ err: e, sessionId: s.id }, 'falha ao gravar métricas');
+        });
+        return;
+      }
       case 'audit': {
         const s = msg.sessionId ? this.sessions.get(msg.sessionId) : undefined;
         const party = s && (s.viewer.deviceId === me || s.host.deviceId === me) ? s : undefined;
@@ -452,7 +481,7 @@ export class SignalingHub {
       id: randomUUID(),
       viewer,
       host,
-      mode: msg.mode,
+      mode: 'attended', // provisório: o host define no aceite
       status: 'pending',
       permissions: null,
       graceTimers: new Map(),
@@ -478,7 +507,6 @@ export class SignalingHub {
       subjectDevice: host.deviceId,
       sessionId: s.id,
       ip: conn.ip,
-      detail: { mode: s.mode },
     });
     this.send(me, {
       type: 'connect_pending',
@@ -486,7 +514,7 @@ export class SignalingHub {
       sessionId: s.id,
       target: { deviceId: host.deviceId, name: host.name, os: host.os, fingerprint: host.fingerprint },
     });
-    this.send(host.deviceId, { type: 'incoming', sessionId: s.id, mode: s.mode, viewer });
+    this.send(host.deviceId, { type: 'incoming', sessionId: s.id, viewer });
   }
 
   /* -------------------------------------------------------- utilitários */

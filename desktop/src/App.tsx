@@ -6,18 +6,18 @@ import { SessionView } from './screens/SessionView';
 import { IncomingModal, OutgoingModal, SecurityAlertModal } from './screens/Modals';
 import { Toasts } from './components/Toasts';
 
-export function App({ demo }: { demo?: boolean }) {
+export function App() {
   const hasViewer = useApp((s) => !!s.viewer);
   const booted = useApp((s) => s.booted);
 
   useEffect(() => {
-    if (!demo) void controller.boot();
-  }, [demo]);
+    void controller.boot();
+  }, []);
 
   // Keep the indicator window in sync with host state
   useEffect(() => useApp.subscribe((s, prev) => s.host !== prev.host && controller.host.pushIndicator()), []);
 
-  if (!booted && !demo) {
+  if (!booted) {
     return (
       <div className="splash">
         <div className="splash-logo" />

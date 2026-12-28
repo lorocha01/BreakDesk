@@ -27,6 +27,7 @@ const host: HostApi = {
   signal: (sessionId, data) => invoke('host_signal', { sessionId, data }),
   sendChat: (sessionId, text) => invoke('host_send_chat', { sessionId, text }),
   setPermissions: (sessionId, permissions) => invoke('host_set_permissions', { sessionId, permissions }),
+  approve: (sessionId, permissions) => invoke('host_approve', { sessionId, permissions }),
   stop: (sessionId, reason) => invoke('host_stop', { sessionId, reason }),
   listen: (event, cb) => listen(event, (e) => cb(e.payload)),
 };
@@ -50,13 +51,16 @@ export const tauriPlatform: Platform = {
       ...base,
       ...s,
       defaultPermissions: { ...base.defaultPermissions, ...(s.defaultPermissions ?? {}) },
-      unattended: { ...base.unattended, ...(s.unattended ?? {}) },
+      access: { ...base.access, ...(s.access ?? {}) },
       trustedKeys: s.trustedKeys ?? {},
     };
   },
   saveSettings: (settings) => invoke('settings_set', { settings }),
-  setUnattendedPassword: (password) => invoke('security_set_unattended_password', { password }),
-  clearUnattendedPassword: () => invoke('security_clear_unattended_password'),
+  setPermanentPassword: (password) => invoke('security_set_permanent_password', { password }),
+  clearPermanentPassword: () => invoke('security_clear_permanent_password'),
+  tempPassword: () => invoke<string | null>('access_temp_password'),
+  renewTempPassword: () => invoke<string | null>('access_renew_temp_password'),
+  onTempPassword: (cb) => listen<{ password: string | null }>('access://temp-password', (e) => cb(e.payload.password)),
   monitors: () => invoke<Monitor[]>('monitors_list'),
   async pickDownloadDir() {
     const { open } = await import('@tauri-apps/plugin-dialog');

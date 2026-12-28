@@ -1,9 +1,9 @@
-//! nexo-hostd — headless unattended host agent.
+//! breakdesk-hostd — headless unattended host agent.
 //!
-//! Registers this machine with a Nexo server, keeps a signaling connection open and accepts
-//! **only unattended** requests, which must then authenticate end-to-end with the configured
-//! password over the encrypted data channel. Attended requests are rejected (`not_allowed`),
-//! because nobody is in front of the screen to approve them.
+//! Registers this machine with a BreakDesk server, keeps a signaling connection open and accepts
+//! every request in password mode; the viewer must then authenticate end-to-end with the configured
+//! password over the encrypted data channel. Nobody is in front of the screen, so there is no
+//! on-screen approval and no temporary password: only the permanent one.
 //!
 //! `--selftest N` captures and encodes N frames locally (no server) and prints timings.
 
@@ -17,33 +17,43 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-use nexo_core::auth::{hash_password, AuthGuard};
-use nexo_core::host::{ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent};
-use nexo_core::identity::{self, Identity};
-use nexo_core::input::InputHandle;
-use nexo_core::protocol::{
+use breakdesk_core::auth::{hash_password, AccessKeys, AuthGuard};
+use breakdesk_core::host::{
+    ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent,
+};
+use breakdesk_core::identity::{self, Identity};
+use breakdesk_core::input::InputHandle;
+use breakdesk_core::protocol::{
     IceCandidate, IceServer, Permissions, QualityPreset, SessionMode, SignalData,
 };
-use nexo_core::settings::Store;
+use breakdesk_core::settings::Store;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "nexo-hostd",
+    name = "breakdesk-hostd",
     version,
-    about = "Nexo headless unattended host agent"
+    about = "BreakDesk headless unattended host agent"
 )]
 struct Args {
     /// Server base URL (http(s)://host:port)
-    #[arg(long, env = "NEXO_SERVER", default_value = "http://localhost:8080")]
+    #[arg(
+        long,
+        env = "BREAKDESK_SERVER",
+        default_value = "http://localhost:8080"
+    )]
     server: String,
     /// Directory for the device key, audit log and received files
-    #[arg(long, env = "NEXO_DATA_DIR", default_value = "./nexo-hostd-data")]
+    #[arg(
+        long,
+        env = "BREAKDESK_DATA_DIR",
+        default_value = "./breakdesk-hostd-data"
+    )]
     data_dir: PathBuf,
-    /// Unattended-access password (min. 8 chars). Prefer the NEXO_PASSWORD env var.
-    #[arg(long, env = "NEXO_PASSWORD", hide_env_values = true)]
+    /// Unattended-access password (min. 8 chars). Prefer the BREAKDESK_PASSWORD env var.
+    #[arg(long, env = "BREAKDESK_PASSWORD", hide_env_values = true)]
     password: Option<String>,
     /// Device name shown to viewers
-    #[arg(long, env = "NEXO_NAME")]
+    #[arg(long, env = "BREAKDESK_NAME")]
     name: Option<String>,
     /// Only these viewer IDs may connect (repeatable or comma-separated)
     #[arg(long, value_delimiter = ',')]
@@ -56,6 +66,9 @@ struct Args {
     /// Disable remote input (view-only)
     #[arg(long)]
     view_only: bool,
+    /// Only use the relay (TURN): hides this computer's IP; works where only TURN/TLS 443 is open
+    #[arg(long, env = "BREAKDESK_FORCE_RELAY")]
+    force_relay: bool,
     /// Capture+encode N frames locally and exit (no server)
     #[arg(long, value_name = "FRAMES")]
     selftest: Option<u32>,
@@ -78,7 +91,7 @@ async fn main() -> Result<()> {
     let password = args
         .password
         .clone()
-        .ok_or_else(|| anyhow!("--password or NEXO_PASSWORD is required"))?;
+        .ok_or_else(|| anyhow!("--password or BREAKDESK_PASSWORD is required"))?;
     if password.chars().count() < 8 {
         bail!("password must have at least 8 characters");
     }
@@ -86,11 +99,13 @@ async fn main() -> Result<()> {
     agent.run().await
 }
 
+/// Captures and encodes `frames` frames with the same backends a session would pick, and checks
+/// the bitstream. Run on a real machine (e.g. Windows CI) to verify DXGI / Media Foundation.
 fn selftest(frames: u32) -> Result<()> {
-    use nexo_core::capture::{list_monitors, open_capturer};
-    use nexo_core::convert::{to_i420, I420Frame};
-    use nexo_core::encoder::{EncoderParams, H264Encoder};
-    use nexo_core::host::stream::encode_size;
+    use breakdesk_core::capture::{list_monitors, open_capturer};
+    use breakdesk_core::convert::{to_i420, I420Frame};
+    use breakdesk_core::encoder::{nal_types, open_encoder, EncoderParams};
+    use breakdesk_core::host::stream::encode_size;
 
     let monitors = list_monitors()?;
     for m in &monitors {
@@ -100,61 +115,86 @@ fn selftest(frames: u32) -> Result<()> {
         );
     }
     let mut cap = open_capturer(0)?;
+    println!("capture backend: {}", cap.backend());
     let mut frame = I420Frame::new();
-    let mut enc: Option<H264Encoder> = None;
-    let (mut total, mut keyframes, mut t_cap, mut t_conv, mut t_enc) =
-        (0usize, 0u32, 0f64, 0f64, 0f64);
+    let mut enc = None;
+    let (mut total, mut produced, mut keyframes, mut t_cap, mut t_conv, mut t_enc) =
+        (0usize, 0u32, 0u32, 0f64, 0f64, 0f64);
+    let mut first_checked = false;
+    let mut idr_requested_at: Option<u32> = None;
+    let mut idr_after_request = false;
     let start = Instant::now();
     for i in 0..frames {
         let t0 = Instant::now();
         let raw = cap.capture()?;
         let t1 = Instant::now();
-        let (w, h) = encode_size(
-            raw.width as u32,
-            raw.height as u32,
-            QualityPreset::Balanced,
-            (0, 0),
-        );
+        let (rw, rh) = (raw.width, raw.height);
+        let (w, h) = encode_size(rw as u32, rh as u32, QualityPreset::Balanced, (0, 0));
         to_i420(
-            &raw.data, raw.width, raw.height, raw.stride, raw.order, w as usize, h as usize,
-            &mut frame,
+            &raw.data, rw, rh, raw.stride, raw.order, w as usize, h as usize, &mut frame,
         );
         let t2 = Instant::now();
-        let e = enc.get_or_insert_with(|| {
-            H264Encoder::new(EncoderParams {
-                width: w,
-                height: h,
-                bitrate_bps: 4_000_000,
-                fps: 30,
-            })
-            .expect("encoder")
-        });
+        let e = match &mut enc {
+            Some(e) => e,
+            None => {
+                let e = open_encoder(EncoderParams {
+                    width: w,
+                    height: h,
+                    bitrate_bps: 4_000_000,
+                    fps: 30,
+                })?;
+                println!("encoder backend: {}", e.backend());
+                enc.insert(e)
+            }
+        };
+        if i == frames / 2 && frames >= 10 {
+            e.request_keyframe();
+            idr_requested_at = Some(i);
+        }
         let out = e.encode(&frame)?;
         let t3 = Instant::now();
         t_cap += (t1 - t0).as_secs_f64();
         t_conv += (t2 - t1).as_secs_f64();
         t_enc += (t3 - t2).as_secs_f64();
-        match out {
-            Some(f) => {
-                total += f.data.len();
-                keyframes += f.keyframe as u32;
-                if i < 3 || f.keyframe {
-                    println!(
-                        "frame {i}: {}x{} -> {w}x{h} {} bytes{}",
-                        raw.width,
-                        raw.height,
-                        f.data.len(),
-                        if f.keyframe { " (IDR)" } else { "" }
-                    );
+        if out.is_empty() {
+            println!("frame {i}: no output yet");
+        }
+        for f in out {
+            let types: Vec<u8> = nal_types(&f.data).collect();
+            if !(f.data.starts_with(&[0, 0, 1]) || f.data.starts_with(&[0, 0, 0, 1])) {
+                bail!("frame {i}: not Annex-B");
+            }
+            if !first_checked {
+                first_checked = true;
+                if !(f.keyframe && types.contains(&7) && types.contains(&8) && types.contains(&5)) {
+                    bail!("first access unit must be an IDR with SPS/PPS (NAL types {types:?})");
                 }
             }
-            None => println!("frame {i}: skipped by rate control"),
+            if f.keyframe && idr_requested_at.is_some() {
+                idr_after_request = true;
+            }
+            total += f.data.len();
+            produced += 1;
+            keyframes += f.keyframe as u32;
+            if i < 3 || f.keyframe {
+                println!(
+                    "frame {i}: {rw}x{rh} -> {w}x{h} {} bytes NAL {types:?}{}",
+                    f.data.len(),
+                    if f.keyframe { " (IDR)" } else { "" }
+                );
+            }
         }
+    }
+    if !first_checked {
+        bail!("encoder produced no output");
+    }
+    if idr_requested_at.is_some() && !idr_after_request {
+        bail!("encoder ignored the keyframe request");
     }
     let secs = start.elapsed().as_secs_f64();
     let n = frames as f64;
     println!(
-        "SELFTEST OK frames={frames} bytes={total} keyframes={keyframes} fps={:.1} capture={:.1}ms convert={:.1}ms encode={:.1}ms",
+        "SELFTEST OK frames={frames} produced={produced} bytes={total} keyframes={keyframes} fps={:.1} capture={:.1}ms convert={:.1}ms encode={:.1}ms",
         n / secs,
         t_cap / n * 1000.0,
         t_conv / n * 1000.0,
@@ -195,7 +235,7 @@ impl HostEvents for WsEvents {
         tracing::info!(session = session_id, "chat from viewer: {}", msg.text);
     }
     fn on_transfer(&self, session_id: &str, ev: TransferEvent) {
-        if !matches!(ev.state, nexo_core::host::TransferState::Active) {
+        if !matches!(ev.state, breakdesk_core::host::TransferState::Active) {
             tracing::info!(
                 session = session_id,
                 "transfer {:?} {} {:?} {}/{}",
@@ -207,17 +247,18 @@ impl HostEvents for WsEvents {
             );
         }
     }
-    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str) {
+    fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str, method: Option<&str>) {
         tracing::info!(
             session = session_id,
             viewer = viewer_id,
             ok,
-            "unattended auth"
+            method,
+            "password auth"
         );
         let _ = self.tx.send(json!({
             "type":"audit","sessionId":session_id,
-            "event": if ok {"unattended_auth_ok"} else {"unattended_auth_failed"},
-            "detail": {"viewerId": viewer_id}
+            "event": if ok {"auth_ok"} else {"auth_failed"},
+            "detail": {"viewerId": viewer_id, "method": method}
         }));
     }
     fn on_ended(&self, session_id: &str, reason: &str) {
@@ -237,7 +278,7 @@ struct Agent {
     http: reqwest::Client,
     identity: Arc<Identity>,
     store: Arc<Store>,
-    hash: String,
+    access: Arc<AccessKeys>,
     guard: Arc<AuthGuard>,
     input: InputHandle,
     name: String,
@@ -248,7 +289,7 @@ impl Agent {
     fn new(args: Args, password: &str) -> Result<Self> {
         let identity = Arc::new(Identity::load_or_create(&args.data_dir)?);
         let store = Arc::new(Store::new(&args.data_dir)?);
-        let name = args.name.clone().unwrap_or_else(nexo_core::hostname);
+        let name = args.name.clone().unwrap_or_else(breakdesk_core::hostname);
         let base = args.server.trim_end_matches('/').to_string();
         Ok(Self {
             http: reqwest::Client::builder()
@@ -256,7 +297,13 @@ impl Agent {
                 .build()?,
             identity,
             store,
-            hash: hash_password(password)?,
+            access: {
+                // Headless agent: permanent password only (no screen to show a temporary one).
+                let k = AccessKeys::default();
+                k.configure(false, true, 8);
+                k.set_permanent_hash(Some(hash_password(password)?));
+                Arc::new(k)
+            },
             guard: Arc::new(AuthGuard::new()),
             input: InputHandle::spawn(),
             name,
@@ -287,8 +334,9 @@ impl Agent {
                 json!({
                     "publicKey": self.identity.public_key_b64(),
                     "name": self.name,
-                    "os": nexo_core::os_name(),
-                    "appVersion": format!("hostd-{}", nexo_core::APP_VERSION),
+                    "os": breakdesk_core::os_name(),
+                    "osUser": breakdesk_core::os_user(),
+                    "appVersion": format!("hostd-{}", breakdesk_core::APP_VERSION),
                 }),
             )
             .await?;
@@ -330,8 +378,8 @@ impl Agent {
                 }
             }
         };
-        println!("NEXO_ID={device_id}");
-        println!("NEXO_FINGERPRINT={}", self.identity.fingerprint());
+        println!("BREAKDESK_ID={device_id}");
+        println!("BREAKDESK_FINGERPRINT={}", self.identity.fingerprint());
         let mut active: Option<(String, Active)> = None;
         let mut backoff = Duration::from_secs(1);
         loop {
@@ -377,7 +425,7 @@ impl Agent {
                     sink.send(Message::Text(v.to_string().into())).await?;
                 }
                 _ = ping.tick() => {
-                    sink.send(Message::Text(json!({"type":"ping","ts":nexo_core::protocol::now_ms()}).to_string().into())).await?;
+                    sink.send(Message::Text(json!({"type":"ping","ts":breakdesk_core::protocol::now_ms()}).to_string().into())).await?;
                 }
                 msg = stream.next() => {
                     let Some(msg) = msg else { break };
@@ -423,8 +471,7 @@ impl Agent {
             }
             "incoming" => {
                 let viewer = v["viewer"]["deviceId"].as_str().unwrap_or("").to_string();
-                let not_allowed = v["mode"] != "unattended"
-                    || (!self.args.allow.is_empty() && !self.args.allow.contains(&viewer));
+                let not_allowed = !self.args.allow.is_empty() && !self.args.allow.contains(&viewer);
                 let reason = if not_allowed {
                     Some("not_allowed")
                 } else if self.guard.blocked_remaining(&viewer).is_some() {
@@ -438,7 +485,7 @@ impl Agent {
                     "incoming",
                     Some(&sid),
                     Some(&viewer),
-                    json!({"mode": v["mode"], "rejected": reason}),
+                    json!({"mode": "password", "rejected": reason}),
                 );
                 if let Some(r) = reason {
                     tracing::info!("rejecting {sid} from {viewer}: {r}");
@@ -449,7 +496,7 @@ impl Agent {
                         files: true,
                         chat: true,
                     };
-                    let _ = tx.send(json!({"type":"accept","sessionId":sid,"permissions":perms}));
+                    let _ = tx.send(json!({"type":"accept","sessionId":sid,"mode":"password","permissions":perms}));
                 }
             }
             "session_started" => {
@@ -470,14 +517,15 @@ impl Agent {
                 let peer = &v["peer"];
                 let cfg = HostConfig {
                     session_id: sid.clone(),
-                    mode: SessionMode::Unattended,
+                    mode: SessionMode::Password,
                     ice_servers: ice,
                     permissions: perms,
                     viewer_id: peer["deviceId"].as_str().unwrap_or("").into(),
                     viewer_name: peer["name"].as_str().unwrap_or("").into(),
                     host_name: self.name.clone(),
-                    os: nexo_core::os_name(),
-                    unattended_hash: Some(self.hash.clone()),
+                    os: breakdesk_core::os_name(),
+                    access: self.access.clone(),
+                    allow_click: false,
                     allowed_device_ids: self.args.allow.clone(),
                     auth_guard: self.guard.clone(),
                     receive_dir: self
@@ -487,6 +535,7 @@ impl Agent {
                         .unwrap_or_else(|| self.args.data_dir.join("received")),
                     quality: QualityPreset::Auto,
                     fps: self.args.fps,
+                    force_relay: self.args.force_relay,
                     store: Some(self.store.clone()),
                     input: self.input.clone(),
                 };

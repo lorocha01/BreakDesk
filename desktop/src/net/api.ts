@@ -112,11 +112,11 @@ export class Api {
     }
   }
 
-  async register(publicKey: string, name: string, os: string, appVersion: string) {
+  async register(publicKey: string, name: string, os: string, appVersion: string, osUser = '') {
     const r = await this.request<{ deviceId: string; fingerprint: string }>(
       'POST',
       '/devices/register',
-      { publicKey, name, os, appVersion },
+      { publicKey, name, os, appVersion, osUser },
       'none',
     );
     this.deviceId = r.deviceId;

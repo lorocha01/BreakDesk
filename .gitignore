@@ -6,4 +6,4 @@ server/dist/
 release/
 *.log
 .env
-nexo-hostd-data/
+breakdesk-hostd-data/

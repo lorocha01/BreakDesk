@@ -6,7 +6,7 @@ const clients: WsClient[] = [];
 const PERMS = { input: true, files: false, chat: true };
 
 beforeAll(async () => {
-  srv = await startServer({ pendingTimeoutMs: 400, peerGraceMs: 400 });
+  srv = await startServer({ pendingTimeoutMs: 400, peerGraceMs: 400, metricsMinIntervalMs: 50 });
 });
 afterAll(async () => {
   clients.forEach((c) => c.close());
@@ -28,9 +28,9 @@ async function pair() {
   return { viewer, host, vws: await online(viewer), hws: await online(host) };
 }
 
-async function request(vws: WsClient, hws: WsClient, hostId: string, mode = 'attended') {
+async function request(vws: WsClient, hws: WsClient, hostId: string) {
   const reqId = `r${Math.random()}`;
-  vws.send({ type: 'connect', reqId, targetId: hostId, mode, viewerName: 'Suporte TI' });
+  vws.send({ type: 'connect', reqId, targetId: hostId, viewerName: 'Suporte TI' });
   const pending = await vws.next('connect_pending', (m) => m.reqId === reqId);
   const incoming = await hws.next('incoming', (m) => m.sessionId === pending.sessionId);
   return { pending, incoming, sessionId: pending.sessionId as string };
@@ -41,8 +41,8 @@ describe('fluxo completo de sessão', () => {
     const { viewer, host, vws, hws } = await pair();
     const { pending, incoming, sessionId } = await request(vws, hws, host.deviceId);
     expect(pending.target).toEqual({ deviceId: host.deviceId, name: 'Host PC', os: 'Windows 11', fingerprint: host.fingerprint });
+    expect(incoming.mode).toBeUndefined();
     expect(incoming).toMatchObject({
-      mode: 'attended',
       viewer: { deviceId: viewer.deviceId, name: 'Suporte TI', fingerprint: viewer.fingerprint, publicKey: viewer.publicKey },
     });
 
@@ -104,6 +104,38 @@ describe('fluxo completo de sessão', () => {
     const a = await api(srv.base, 'GET', '/api/v1/audit', undefined, host.token);
     expect(a.body.events.find((e: any) => e.event === 'client.auth_failed')).toMatchObject({ sessionId, detail: { attempts: 1 } });
     hws.send({ type: 'end', sessionId });
+  });
+});
+
+describe('métricas de qualidade da sessão', () => {
+  it('viewer informa rota/latência/perda; servidor agrega e expõe no histórico', async () => {
+    const { host, vws, hws } = await pair();
+    const { sessionId } = await request(vws, hws, host.deviceId);
+    // Antes do aceite: ignorado.
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 999 } });
+    hws.send({ type: 'accept', sessionId, permissions: PERMS });
+    await vws.next('session_started');
+    await hws.next('session_started');
+    // Só o viewer informa.
+    hws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 1 } });
+    expect((await hws.next('error')).code).toBe('NOT_FOUND');
+    // Dado inválido é recusado.
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'satellite' } });
+    expect((await vws.next('error')).code).toBe('BAD_REQUEST');
+
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 20, lossPct: 0, jitterMs: 2, bytesReceived: 1000 } });
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 500 } }); // rajada: descartada
+    await sleep(80);
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'relay', relayProtocol: 'tls', rttMs: 40, lossPct: 2, jitterMs: 4, bytesReceived: 5000 } });
+    await sleep(80);
+    vws.send({ type: 'metrics', sessionId, metrics: { route: 'relay', relayProtocol: null, rttMs: null, bytesReceived: 4000 } });
+    await sleep(100);
+    vws.send({ type: 'end', sessionId });
+    await hws.next('session_ended');
+
+    const expected = { route: 'relay', relayProtocol: 'tls', rttAvgMs: 30, rttMaxMs: 40, lossAvgPct: 1, jitterAvgMs: 3, bytesReceived: 5000, samples: 3 };
+    const hist = await api(srv.base, 'GET', '/api/v1/sessions?limit=5', undefined, host.token);
+    expect(hist.body.sessions.find((x: any) => x.id === sessionId).metrics).toEqual(expected);
   });
 });
 
@@ -173,12 +205,36 @@ describe('erros de conexão e limites', () => {
     const results: string[] = [];
     for (const v of viewers) {
       const vws = await online(v);
-      vws.send({ type: 'connect', reqId: 'x', targetId: host.deviceId, mode: 'unattended' });
+      vws.send({ type: 'connect', reqId: 'x', targetId: host.deviceId });
       const m = await Promise.race([vws.next('connect_pending'), vws.next('error')]);
       results.push(m.type === 'error' ? m.code : m.type);
     }
     expect(results).toEqual(['connect_pending', 'connect_pending', 'connect_pending', 'BUSY']);
-    expect((await hws.next('incoming')).mode).toBe('unattended');
+    expect((await hws.next('incoming')).viewer.deviceId).toBe(viewers[0]!.deviceId);
+  });
+
+  it('o host define o modo no aceite (senha) e ele vai para sessões, histórico e auditoria', async () => {
+    const { viewer, host, vws, hws } = await pair();
+    // Clientes antigos ainda enviam `mode` no connect: aceito e ignorado.
+    vws.send({ type: 'connect', reqId: 'legacy', targetId: host.deviceId, mode: 'unattended' });
+    const { sessionId } = await vws.next('connect_pending');
+    await hws.next('incoming', (m) => m.sessionId === sessionId);
+    hws.send({ type: 'accept', sessionId, permissions: PERMS, mode: 'password' });
+    expect(await vws.next('session_started')).toMatchObject({ sessionId, mode: 'password' });
+    expect(await hws.next('session_started')).toMatchObject({ sessionId, mode: 'password' });
+    hws.send({ type: 'end', sessionId });
+    await vws.next('session_ended');
+    const hist = await api(srv.base, 'GET', '/api/v1/sessions?limit=5', undefined, viewer.token);
+    expect(hist.body.sessions.find((x: any) => x.id === sessionId)).toMatchObject({ mode: 'password', status: 'ended' });
+    const audit = await api(srv.base, 'GET', '/api/v1/audit?limit=20', undefined, host.token);
+    expect(audit.body.events.find((e: any) => e.event === 'session_accepted' && e.sessionId === sessionId).detail.mode).toBe('password');
+  });
+
+  it('modo inválido no aceite é recusado', async () => {
+    const { host, vws, hws } = await pair();
+    const { sessionId } = await request(vws, hws, host.deviceId);
+    hws.send({ type: 'accept', sessionId, permissions: PERMS, mode: 'unattended' });
+    expect((await hws.next('error')).code).toBe('BAD_REQUEST');
   });
 });
 

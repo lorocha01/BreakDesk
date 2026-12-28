@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# E2E real (Linux): servidor + PostgreSQL + coturn + nexo-hostd (Rust, capturando um Xvfb)
+# E2E real (Linux): servidor + PostgreSQL + coturn + breakdesk-hostd (Rust, capturando um Xvfb)
 # + interface web real no Chromium (Playwright). Testa P2P e relay TURN forçado.
-#   e2e/run.sh            # host = agente headless nexo-hostd
+#   e2e/run.sh            # host = agente headless breakdesk-hostd
 #   HOST_KIND=desktop e2e/run.sh   # host = app desktop Tauri real (UI + orquestração TS + núcleo Rust)
 # Requisitos: Xvfb, xterm, xdotool, turnserver (coturn), postgresql 16, node 22, cargo.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="${E2E_WORK:-$(mktemp -d /tmp/nexo-e2e.XXXX)}"
+WORK="${E2E_WORK:-$(mktemp -d /tmp/breakdesk-e2e.XXXX)}"
 export E2E_WORK="$WORK"
 DISP=":97"
 SERVER_PORT=8092
@@ -15,7 +15,7 @@ TURN_SECRET="e2e-turn-secret-$(date +%s)"
 PIDS=()
 cleanup() {
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
-  [ -f /tmp/nexo-server.pid ] && kill "$(cat /tmp/nexo-server.pid)" 2>/dev/null || true
+  [ -f /tmp/breakdesk-server.pid ] && kill "$(cat /tmp/breakdesk-server.pid)" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -24,16 +24,16 @@ mkdir -p "$WORK"/{host,received,out}
 
 # 1) Binários
 HOST_KIND="${HOST_KIND:-hostd}"
-( cd "$ROOT" && cargo build -q -p nexo-core --bin nexo-hostd --features hostd )
+( cd "$ROOT" && cargo build -q -p breakdesk-core --bin breakdesk-hostd --features hostd )
 ( cd "$ROOT/server" && [ -d node_modules ] || npm ci --silent; npm run -s build )
-( cd "$ROOT/desktop" && [ -d node_modules ] || npm ci --silent; VITE_NEXO_SERVER="http://127.0.0.1:$SERVER_PORT" npm run -s build )
+( cd "$ROOT/desktop" && [ -d node_modules ] || npm ci --silent; VITE_BREAKDESK_SERVER="http://127.0.0.1:$SERVER_PORT" npm run -s build )
 if [ "$HOST_KIND" = desktop ]; then
-  ( cd "$ROOT" && cargo build -q -p nexo-desktop --features tauri/custom-protocol )
+  ( cd "$ROOT" && cargo build -q -p breakdesk-desktop --features tauri/custom-protocol )
 fi
 
 # 2) coturn local (loopback liberado só para teste)
 turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=3479 \
-  --use-auth-secret --static-auth-secret="$TURN_SECRET" --realm=nexo.e2e \
+  --use-auth-secret --static-auth-secret="$TURN_SECRET" --realm=breakdesk.e2e \
   --no-tls --no-dtls --no-cli --allow-loopback-peers --min-port=49300 --max-port=49400 \
   --log-file="$WORK/out/turn.log" --simple-log >/dev/null 2>&1 &
 PIDS+=($!)
@@ -59,29 +59,29 @@ echo "relatorio do host" > "$WORK/host-share/pasta/leia-me.txt"
 
 # 6) Host: agente headless (padrão) ou app desktop real
 if [ "$HOST_KIND" = desktop ]; then
-  APPHOME="$WORK/apphome"; CFG="$APPHOME/.config/br.com.nexo.remote"; mkdir -p "$CFG"
+  APPHOME="$WORK/apphome"; CFG="$APPHOME/.config/br.com.breakdesk.app"; mkdir -p "$CFG"
   HASH="$(cd "$ROOT/server" && node -e "import('@node-rs/argon2').then(a=>a.hash(process.argv[1],{algorithm:2}).then(console.log))" "senha-e2e-123")"
   cat > "$CFG/settings.json" <<JSON
-{"serverUrl":"http://127.0.0.1:$SERVER_PORT","deviceName":"Desktop-E2E","unattended":{"enabled":true,"allowedDeviceIds":[]},
+{"serverUrl":"http://127.0.0.1:$SERVER_PORT","deviceName":"Desktop-E2E","access":{"approvalMode":"password","passwordUse":"permanent","allowedDeviceIds":[]},
  "receiveDir":"$WORK/received","defaultPermissions":{"input":true,"files":true,"chat":true},"fps":30,"quality":"auto"}
 JSON
-  printf '{"unattendedHash":"%s"}' "$HASH" > "$CFG/secrets.json"
-  START_TS="$(psql -At -h 127.0.0.1 -p 5495 -U nexo nexo -c "select now()")"
-  HOME="$APPHOME" XDG_CONFIG_HOME="$APPHOME/.config" DISPLAY=$DISP WEBKIT_DISABLE_COMPOSITING_MODE=1 dbus-run-session -- "$ROOT/target/debug/nexo" --minimized > "$WORK/out/desktop.log" 2>&1 &
+  printf '{"permanentHash":"%s"}' "$HASH" > "$CFG/secrets.json"
+  START_TS="$(psql -At -h 127.0.0.1 -p 5495 -U breakdesk breakdesk -c "select now()")"
+  HOME="$APPHOME" XDG_CONFIG_HOME="$APPHOME/.config" DISPLAY=$DISP WEBKIT_DISABLE_COMPOSITING_MODE=1 dbus-run-session -- "$ROOT/target/debug/breakdesk" --minimized > "$WORK/out/desktop.log" 2>&1 &
   PIDS+=($!)
   for _ in $(seq 1 150); do
-    HOST_ID="$(psql -At -h 127.0.0.1 -p 5495 -U nexo nexo -c "select id from devices where name='Desktop-E2E' and created_at > '$START_TS' order by created_at desc limit 1" 2>/dev/null || true)"
+    HOST_ID="$(psql -At -h 127.0.0.1 -p 5495 -U breakdesk breakdesk -c "select id from devices where name='Desktop-E2E' and created_at > '$START_TS' order by created_at desc limit 1" 2>/dev/null || true)"
     [ -n "$HOST_ID" ] && break; sleep 0.2
   done
   [ -n "$HOST_ID" ] || { echo "app desktop não registrou"; tail -30 "$WORK/out/desktop.log"; exit 1; }
   sleep 3 # tempo para o WebSocket do app ficar online
 else
-  DISPLAY=$DISP NEXO_PASSWORD="senha-e2e-123" "$ROOT/target/debug/nexo-hostd" \
+  DISPLAY=$DISP BREAKDESK_PASSWORD="senha-e2e-123" "$ROOT/target/debug/breakdesk-hostd" \
     --server "http://127.0.0.1:$SERVER_PORT" --data-dir "$WORK/host" --name "Host-E2E" \
     --receive-dir "$WORK/received" --fps 20 > "$WORK/out/hostd.log" 2>&1 &
   PIDS+=($!)
-  for _ in $(seq 1 100); do grep -q '^NEXO_ID=' "$WORK/out/hostd.log" && break; sleep 0.2; done
-  HOST_ID="$(grep '^NEXO_ID=' "$WORK/out/hostd.log" | head -1 | cut -d= -f2)"
+  for _ in $(seq 1 100); do grep -q '^BREAKDESK_ID=' "$WORK/out/hostd.log" && break; sleep 0.2; done
+  HOST_ID="$(grep '^BREAKDESK_ID=' "$WORK/out/hostd.log" | head -1 | cut -d= -f2)"
   [ -n "$HOST_ID" ] || { echo "hostd sem ID"; cat "$WORK/out/hostd.log"; exit 1; }
 fi
 echo "[e2e] host id $HOST_ID"

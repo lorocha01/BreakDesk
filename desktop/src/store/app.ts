@@ -68,10 +68,16 @@ export interface Stats {
   width: number | null;
   height: number | null;
   route: 'p2p' | 'relay' | null;
+  /** Transporte até o servidor TURN quando ESTE lado usa relay (udp, tcp ou tls na 443). */
+  relayProtocol: 'udp' | 'tcp' | 'tls' | null;
   packetLoss: number | null;
+  jitterMs: number | null;
+  bytesReceived: number | null;
   level: 0 | 1 | 2 | 3 | 4;
   hostFps: number | null;
   encodeMs: number | null;
+  hostCapture: string | null;
+  hostEncoder: string | null;
 }
 
 export const emptyStats: Stats = {
@@ -82,10 +88,15 @@ export const emptyStats: Stats = {
   width: null,
   height: null,
   route: null,
+  relayProtocol: null,
   packetLoss: null,
+  jitterMs: null,
+  bytesReceived: null,
   level: 0,
   hostFps: null,
   encodeMs: null,
+  hostCapture: null,
+  hostEncoder: null,
 };
 
 export type ViewerStatus = 'connecting' | 'auth' | 'streaming' | 'reconnecting' | 'ended';
@@ -105,6 +116,8 @@ export interface ViewerState {
   startedAt: number;
   authError: string | null;
   authBusy: boolean;
+  /** Como o computador remoto aceita a conexão: 'password' e/ou 'click' (o dono aprova na tela). */
+  authMethods: Array<'password' | 'click'>;
   peerOffline: boolean;
   endReason: string | null;
   quality: QualityPreset;
@@ -116,7 +129,6 @@ export interface ViewerState {
 export interface OutgoingState {
   reqId: string;
   targetId: string;
-  mode: Mode;
   sessionId: string | null;
   targetName: string | null;
   status: 'sending' | 'pending' | 'rejected' | 'timeout' | 'error';
@@ -139,6 +151,8 @@ export interface HostState {
 
 export interface IncomingRequest {
   sessionId: string;
+  /** attended: pedido antes da conexão (aceitar inicia a sessão).
+   *  password: a sessão já está conectada aguardando senha; aceitar aprova na tela. */
   mode: Mode;
   viewer: PeerInfo;
   receivedAt: number;
@@ -169,9 +183,11 @@ export interface AppState {
   incoming: IncomingRequest[];
   securityAlert: SecurityAlert | null;
   pendingPassword: string | null;
+  /** Senha temporária exibida na tela inicial (só existe na memória do app). */
+  tempPassword: string | null;
 }
 
-const RECENTS_KEY = 'nexo.recents.v1';
+const RECENTS_KEY = 'breakdesk.recents.v1';
 
 function loadRecents(): RecentDevice[] {
   try {
@@ -200,6 +216,7 @@ export const useApp = create<AppState>(() => ({
   incoming: [],
   securityAlert: null,
   pendingPassword: null,
+  tempPassword: null,
 }));
 
 export const setApp = useApp.setState;

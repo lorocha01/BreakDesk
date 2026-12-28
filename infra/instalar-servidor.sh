@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Instala o servidor público do Nexo numa VPS (Ubuntu 22.04/24.04 ou Debian 12):
-#   - rendezvous: IDs, autenticação, sinalização e histórico (servidor Nexo + PostgreSQL)
+# Instala o servidor público do BreakDesk numa VPS (Ubuntu 22.04/24.04 ou Debian 12):
+#   - rendezvous: IDs, autenticação, sinalização e histórico (servidor BreakDesk + PostgreSQL)
 #   - relay: TURN (coturn) para quando os computadores não conseguem conexão direta
 #   - HTTPS automático (Caddy + Let's Encrypt)
+#   - porta 443 compartilhada (HAProxy): HTTPS e TURN sobre TLS, para redes que só liberam HTTPS
 #
 # Uso (na VPS, dentro da pasta do projeto):
 #   sudo infra/instalar-servidor.sh                       # sem domínio: usa <ip>.sslip.io
 #   sudo infra/instalar-servidor.sh remoto.empresa.com.br   # com domínio próprio
 #
-# Com domínio próprio, crie antes um registro DNS "A" apontando o domínio para o IP da VPS.
+# Com domínio próprio, crie antes os registros DNS "A" do domínio e de turn.<domínio>
+# apontando para o IP da VPS (o segundo é o relay TURN/TLS na porta 443).
 # Rodar de novo é seguro: mantém as senhas já geradas (.env) e atualiza os contêineres.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,13 +28,13 @@ PUBLIC_IP="$(curl -fsS4 --max-time 10 https://api.ipify.org || curl -fsS4 --max-
 [ -n "$PUBLIC_IP" ] || { echo "Não consegui descobrir o IP público desta VPS."; exit 1; }
 PRIVATE_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") print $(i+1)}')"
 
-EXISTING_DOMAIN="$( [ -f .env ] && sed -n 's/^NEXO_DOMAIN=//p' .env || true )"
+EXISTING_DOMAIN="$( [ -f .env ] && sed -n 's/^BREAKDESK_DOMAIN=//p' .env || true )"
 DOMAIN="${1:-${EXISTING_DOMAIN:-${PUBLIC_IP//./-}.sslip.io}}"
 
 if [ ! -f .env ]; then
   echo "==> Gerando senhas (.env)"
   cat > .env <<ENV
-NEXO_DOMAIN=$DOMAIN
+BREAKDESK_DOMAIN=$DOMAIN
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 TURN_SECRET=$(openssl rand -hex 32)
@@ -42,7 +44,19 @@ LOG_LEVEL=info
 ENV
   chmod 600 .env
 else
-  sed -i "s|^NEXO_DOMAIN=.*|NEXO_DOMAIN=$DOMAIN|" .env
+  sed -i "s|^BREAKDESK_DOMAIN=.*|BREAKDESK_DOMAIN=$DOMAIN|" .env
+fi
+
+# Relay TURN sobre TLS na 443: precisa de um nome próprio (o HAProxy separa pelo SNI).
+TURN_HOST="$( sed -n 's/^TURN_TLS_HOST=//p' .env )"
+TURN_HOST="${TURN_HOST:-turn.$DOMAIN}"
+grep -q '^TURN_TLS_HOST=' .env && sed -i "s|^TURN_TLS_HOST=.*|TURN_TLS_HOST=$TURN_HOST|" .env || echo "TURN_TLS_HOST=$TURN_HOST" >> .env
+sed -i '/^TURN_URLS=/d' .env
+TURN_DNS_OK=1
+if ! getent ahostsv4 "$TURN_HOST" | awk '{print $1}' | grep -qx "$PUBLIC_IP"; then
+  TURN_DNS_OK=""
+  # Sem o DNS do nome do relay, os apps recebem só TURN em UDP/TCP 3478.
+  echo "TURN_URLS=turn:$DOMAIN:3478?transport=udp,turn:$DOMAIN:3478?transport=tcp" >> .env
 fi
 
 # VPS atrás de NAT 1:1 (AWS, GCP, Azure, Oracle): o TURN precisa anunciar o IP público.
@@ -53,17 +67,17 @@ fi
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   echo "==> Liberando portas no firewall (ufw)"
   ufw allow 80/tcp && ufw allow 443/tcp
-  ufw allow 3478/tcp && ufw allow 3478/udp && ufw allow 5349/tcp
+  ufw allow 3478/tcp && ufw allow 3478/udp
   ufw allow 49160:49200/udp
 fi
 
 # Imagens Ubuntu da Oracle Cloud não usam ufw: o iptables já vem com um REJECT no fim do INPUT.
-# O coturn usa a rede do host e ficaria bloqueado (80/443 são publicadas pelo próprio Docker).
+# O HAProxy (443) e o coturn usam a rede do host e ficariam bloqueados.
 abrir_iptables() {
   local rules=/etc/iptables/rules.v4 proto ports rule
   command -v iptables >/dev/null 2>&1 || return 0
   iptables -S INPUT | grep -Eq '^-A INPUT -j (REJECT|DROP)' || return 0
-  echo "==> Liberando portas do TURN no firewall (iptables)"
+  echo "==> Liberando portas no firewall (iptables)"
   while read -r proto ports; do
     rule="INPUT -p $proto -m $proto --dport $ports -j ACCEPT"
     # shellcheck disable=SC2086
@@ -73,9 +87,9 @@ abrir_iptables() {
       sed -i "0,/^-A INPUT -j \\(REJECT\\|DROP\\)/s//-A $rule\\n&/" "$rules"
     fi
   done <<PORTAS
+tcp 443
 tcp 3478
 udp 3478
-tcp 5349
 udp 49160:49200
 PORTAS
 }
@@ -98,21 +112,37 @@ if [ -z "$ok" ]; then
   exit 1
 fi
 
-# O TURN sobre TLS (5349) usa o certificado emitido pelo Caddy: reinicia agora que ele existe.
-docker compose restart coturn >/dev/null
+# O TURN sobre TLS usa o certificado de $TURN_HOST emitido pelo Caddy: espera ele existir e
+# reinicia o coturn para carregá-lo.
+TURN_TLS=""
+if [ -n "$TURN_DNS_OK" ]; then
+  CERT="/data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$TURN_HOST/$TURN_HOST.crt"
+  for _ in $(seq 1 36); do
+    docker compose exec -T caddy test -f "$CERT" && break
+    sleep 5
+  done
+  docker compose restart coturn >/dev/null
+  sleep 3
+  if echo | timeout 10 openssl s_client -connect "$PUBLIC_IP:443" -servername "$TURN_HOST" 2>/dev/null \
+      | grep -q "CN *= *$TURN_HOST\|subject=.*$TURN_HOST"; then
+    TURN_TLS=1
+  fi
+fi
 
 cat <<MSG
 
 ============================================================
- Servidor público do Nexo pronto!
+ Servidor público do BreakDesk pronto!
 
    Endereço:  https://$DOMAIN
+   Relay TURN/TLS na 443:  $( [ -n "$TURN_TLS" ] && echo "ativo ($TURN_HOST)" || echo "INATIVO" )
 
  Portas que precisam estar abertas no painel da VPS (firewall do provedor):
-   TCP 80, 443, 3478, 5349   e   UDP 3478, 49160-49200
+   TCP 80, 443, 3478   e   UDP 3478, 49160-49200
+$( [ -z "$TURN_TLS" ] && printf '\n Para ativar o relay na 443 (redes que só liberam HTTPS): crie o registro DNS\n   %s  ->  %s  e rode este script de novo.\n' "$TURN_HOST" "$PUBLIC_IP" )
 
  Para gerar o instalador do app já configurado com este servidor:
-   NEXO_SERVER=https://$DOMAIN installer/windows/build.sh
+   BREAKDESK_SERVER=https://$DOMAIN installer/windows/build.sh
 
  Ou, nos apps já instalados: Configurações -> Geral -> Servidor:
    https://$DOMAIN   -> Aplicar

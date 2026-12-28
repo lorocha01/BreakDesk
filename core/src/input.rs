@@ -73,7 +73,7 @@ impl InputHandle {
     pub fn spawn() -> Self {
         let (tx, rx) = mpsc::channel::<InputCmd>();
         std::thread::Builder::new()
-            .name("nexo-input".into())
+            .name("breakdesk-input".into())
             .spawn(move || run(rx))
             .expect("spawn input thread");
         Self { tx }

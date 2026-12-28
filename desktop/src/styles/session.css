@@ -201,7 +201,7 @@
   place-items: center;
   overflow: hidden;
   outline: none;
-  background: radial-gradient(800px 500px at 50% 40%, rgba(124, 113, 255, 0.08), transparent 70%), var(--stage);
+  background: radial-gradient(800px 500px at 50% 40%, rgba(61, 134, 255, 0.08), transparent 70%), var(--stage);
   touch-action: none;
 }
 .stage.interactive {
@@ -262,7 +262,7 @@
   padding: 3px;
   border-radius: 50%;
   background: var(--stage);
-  color: #22c7b5;
+  color: #5ab0ff;
 }
 .stage-msg-title {
   font-size: 17px;

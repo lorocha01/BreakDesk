@@ -1,16 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <!-- BreakDesk: um "B" partido por uma fenda diagonal — dois computadores, uma conexão. -->
   <defs>
-    <linearGradient id="nx-bg" x1="6" y1="4" x2="60" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#6A5CFF"/>
-      <stop offset="0.55" stop-color="#4C55F0"/>
-      <stop offset="1" stop-color="#12B5A5"/>
+    <linearGradient id="bd-bg" x1="80" y1="40" x2="944" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E2350"/>
+      <stop offset="0.5" stop-color="#081530"/>
+      <stop offset="1" stop-color="#040913"/>
     </linearGradient>
+    <radialGradient id="bd-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(760 250) rotate(130) scale(620)">
+      <stop offset="0" stop-color="#2F7BFF" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#2F7BFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bd-blue" x1="520" y1="760" x2="760" y2="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1E6BFF"/>
+      <stop offset="1" stop-color="#5AB0FF"/>
+    </linearGradient>
+    <clipPath id="bd-left"><polygon points="-15,1189 1019,-215 -300,-300 -300,1300"/></clipPath>
+    <clipPath id="bd-right"><polygon points="21,1215 1055,-189 1400,-300 1400,1400"/></clipPath>
+    <g id="bd-b" stroke-width="104" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M346 292V748"/>
+      <path d="M346 292H568A110 110 0 0 1 568 512H346"/>
+      <path d="M346 512H598A118 118 0 0 1 598 748H346"/>
+    </g>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#nx-bg)"/>
-  <path d="M19 45C31 45 33 19 45 19" stroke="#fff" stroke-opacity=".42" stroke-width="5" stroke-linecap="round"/>
-  <path d="M19 45C19 29 45 35 45 19" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/>
-  <circle cx="19" cy="45" r="6.5" fill="#fff"/>
-  <circle cx="45" cy="19" r="6.5" fill="#fff"/>
-  <circle cx="19" cy="45" r="2.6" fill="#4C55F0"/>
-  <circle cx="45" cy="19" r="2.6" fill="#12B5A5"/>
+  <rect x="32" y="32" width="960" height="960" rx="236" fill="url(#bd-bg)"/>
+  <rect x="32" y="32" width="960" height="960" rx="236" fill="url(#bd-glow)"/>
+  <rect x="34" y="34" width="956" height="956" rx="234" stroke="#6FA8FF" stroke-opacity=".16" stroke-width="4"/>
+  <use href="#bd-b" stroke="#FFFFFF" clip-path="url(#bd-left)"/>
+  <use href="#bd-b" stroke="url(#bd-blue)" clip-path="url(#bd-right)"/>
 </svg>

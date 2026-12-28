@@ -53,13 +53,13 @@ describe('identidade do dispositivo', () => {
     const bad = await api(srv.base, 'POST', '/api/v1/auth/device/token', {
       challengeId: ch1.body.challengeId,
       deviceId: reg.deviceId,
-      signature: newKeyPair().sign(`nexo-auth-v1:${ch1.body.nonce}:${reg.deviceId}`),
+      signature: newKeyPair().sign(`breakdesk-auth-v1:${ch1.body.nonce}:${reg.deviceId}`),
     });
     expect(bad.status).toBe(401);
     expect(bad.body.error).toBe('INVALID_SIGNATURE');
 
     const ch2 = await api(srv.base, 'POST', '/api/v1/auth/device/challenge', { deviceId: reg.deviceId });
-    const sig = kp.sign(`nexo-auth-v1:${ch2.body.nonce}:${reg.deviceId}`);
+    const sig = kp.sign(`breakdesk-auth-v1:${ch2.body.nonce}:${reg.deviceId}`);
     const ok = await api(srv.base, 'POST', '/api/v1/auth/device/token', { challengeId: ch2.body.challengeId, deviceId: reg.deviceId, signature: sig });
     expect(ok.status).toBe(200);
     expect(typeof ok.body.token).toBe('string');
@@ -99,26 +99,44 @@ describe('identidade do dispositivo', () => {
   });
 });
 
-describe('contas de usuário', () => {
-  const email = `ana.${Date.now()}@exemplo.com`;
-  let userToken = '';
+const email = `ana.${Date.now()}@exemplo.com`;
+/** Token da primeira conta (administradora), obtido no cadastro. */
+let userToken = '';
 
-  it('cadastro, duplicidade e validação de senha', async () => {
+describe('contas de usuário', () => {
+
+  it('a primeira conta vira administradora; depois o cadastro fecha', async () => {
     const r = await api(srv.base, 'POST', '/api/v1/auth/register', { email: email.toUpperCase(), password: 'senha-forte-123', displayName: 'Ana' });
     expect(r.status).toBe(201);
-    expect(r.body.user.email).toBe(email);
+    expect(r.body.user).toMatchObject({ email, role: 'admin', active: true, unitId: null });
+    expect(r.body.user.passwordHash).toBeUndefined();
     userToken = r.body.token;
-    const dup = await api(srv.base, 'POST', '/api/v1/auth/register', { email, password: 'outra-senha-123', displayName: 'Ana' });
-    expect(dup.status).toBe(409);
+    const closed = await api(srv.base, 'POST', '/api/v1/auth/register', { email: `b${email}`, password: 'outra-senha-123', displayName: 'Bia' });
+    expect(closed.status).toBe(403);
+    expect(closed.body.error).toBe('REGISTRATION_CLOSED');
     const weak = await api(srv.base, 'POST', '/api/v1/auth/register', { email: `x${email}`, password: 'curta', displayName: 'X' });
     expect(weak.status).toBe(400);
+  });
+
+  it('com ALLOW_SELF_REGISTER, novas contas entram como técnico; e-mail duplicado é 409', async () => {
+    const open = await startServer({ allowSelfRegister: true });
+    try {
+      const dup = await api(open.base, 'POST', '/api/v1/auth/register', { email, password: 'outra-senha-123', displayName: 'Ana' });
+      expect(dup.status).toBe(409);
+      const t = await api(open.base, 'POST', '/api/v1/auth/register', { email: `tec.${email}`, password: 'senha-forte-456', displayName: 'Téc' });
+      expect(t.status).toBe(201);
+      expect(t.body.user.role).toBe('technician');
+    } finally {
+      await open.close();
+    }
   });
 
   it('login, /me e confusão de tipo de token', async () => {
     const r = await api(srv.base, 'POST', '/api/v1/auth/login', { email, password: 'senha-forte-123' });
     expect(r.status).toBe(200);
     const me = await api(srv.base, 'GET', '/api/v1/me', undefined, r.body.token);
-    expect(me.body.user.displayName).toBe('Ana');
+    expect(me.body.user).toMatchObject({ displayName: 'Ana', role: 'admin' });
+    expect(me.body.user.lastLoginAt).not.toBeNull();
     const d = await newDevice(srv.base);
     expect((await api(srv.base, 'GET', '/api/v1/me', undefined, d.token)).status).toBe(401);
     expect((await api(srv.base, 'GET', '/api/v1/ice', undefined, r.body.token)).status).toBe(401);
@@ -141,6 +159,95 @@ describe('contas de usuário', () => {
     const locked = await api(srv.base, 'POST', '/api/v1/auth/login', { email, password: 'senha-forte-123' });
     expect(locked.status).toBe(429);
     expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+});
+
+describe('administração: unidades, usuários e dispositivos', () => {
+  const tag = Date.now();
+  let admin = '';
+  let tech = '';
+  let techId = '';
+  let auditor = '';
+  let unitId = '';
+  const login = async (email: string, password: string) => (await api(srv.base, 'POST', '/api/v1/auth/login', { email, password })).body.token as string;
+
+  beforeAll(async () => {
+    const users = await api(srv.base, 'GET', '/api/v1/admin/users');
+    expect(users.status).toBe(401);
+    // A administradora é a primeira conta do banco, criada no bloco "contas de usuário".
+  });
+
+  it('admin cria unidade e usuários; nomes de unidade são únicos', async () => {
+    // O login dela fica bloqueado pelo teste de força bruta acima; o token do cadastro continua válido.
+    admin = userToken;
+    const u = await api(srv.base, 'POST', '/api/v1/admin/units', { name: `Matriz ${tag}` }, admin);
+    expect(u.status).toBe(201);
+    unitId = u.body.unit.id;
+    expect((await api(srv.base, 'POST', '/api/v1/admin/units', { name: `matriz ${tag}` }, admin)).status).toBe(409);
+
+    const t = await api(srv.base, 'POST', '/api/v1/admin/users', { email: `tec${tag}@exemplo.com`, displayName: 'Téc', password: 'senha-tecnico-1', unitId }, admin);
+    expect(t.status).toBe(201);
+    expect(t.body.user).toMatchObject({ role: 'technician', unitId, active: true });
+    techId = t.body.user.id;
+    const a = await api(srv.base, 'POST', '/api/v1/admin/users', { email: `aud${tag}@exemplo.com`, displayName: 'Aud', password: 'senha-auditor-1', role: 'auditor' }, admin);
+    expect(a.status).toBe(201);
+    expect((await api(srv.base, 'POST', '/api/v1/admin/users', { email: `x${tag}@exemplo.com`, displayName: 'X', password: 'senha-xxxxxxx-1', unitId: '00000000-0000-4000-8000-000000000000' }, admin)).status).toBe(400);
+    tech = await login(`tec${tag}@exemplo.com`, 'senha-tecnico-1');
+    auditor = await login(`aud${tag}@exemplo.com`, 'senha-auditor-1');
+
+    const units = await api(srv.base, 'GET', '/api/v1/admin/units', undefined, tech);
+    expect(units.body.units.find((x: any) => x.id === unitId)).toMatchObject({ users: 1, devices: 0 });
+  });
+
+  it('permissões por papel: técnico não administra; auditor só lê', async () => {
+    expect((await api(srv.base, 'GET', '/api/v1/admin/users', undefined, tech)).status).toBe(403);
+    expect((await api(srv.base, 'POST', '/api/v1/admin/units', { name: `T ${tag}` }, tech)).status).toBe(403);
+    expect((await api(srv.base, 'GET', '/api/v1/admin/users', undefined, auditor)).status).toBe(200);
+    expect((await api(srv.base, 'GET', '/api/v1/admin/sessions', undefined, auditor)).status).toBe(200);
+    expect((await api(srv.base, 'GET', '/api/v1/admin/audit?limit=5', undefined, auditor)).status).toBe(200);
+    expect((await api(srv.base, 'PATCH', `/api/v1/admin/users/${techId}`, { active: false }, auditor)).status).toBe(403);
+    const d = await newDevice(srv.base);
+    expect((await api(srv.base, 'GET', '/api/v1/admin/users', undefined, d.token)).status).toBe(401);
+  });
+
+  it('dispositivos: lista com dados extras e atribuição de unidade', async () => {
+    const kp = newKeyPair();
+    const reg = await api(srv.base, 'POST', '/api/v1/devices/register', { publicKey: kp.publicKey, name: 'PC Recepção', os: 'Windows 11', osUser: 'recepcao' });
+    const id = reg.body.deviceId;
+    expect((await api(srv.base, 'PATCH', `/api/v1/admin/devices/${id}`, { displayName: 'Recepção 01', unitId }, admin)).status).toBe(200);
+    const list = await api(srv.base, 'GET', '/api/v1/admin/devices', undefined, auditor);
+    expect(list.body.devices.find((x: any) => x.deviceId === id)).toMatchObject({ displayName: 'Recepção 01', osUser: 'recepcao', unitId, online: false });
+    expect((await api(srv.base, 'PATCH', '/api/v1/admin/devices/100000001', { displayName: 'x' }, admin)).status).toBe(404);
+  });
+
+  it('desativar conta corta o acesso na hora; o último admin é protegido', async () => {
+    expect((await api(srv.base, 'PATCH', `/api/v1/admin/users/${techId}`, { active: false }, admin)).status).toBe(200);
+    const me = await api(srv.base, 'GET', '/api/v1/me', undefined, tech);
+    expect(me.status).toBe(403);
+    expect(me.body.error).toBe('ACCOUNT_DISABLED');
+    expect((await api(srv.base, 'POST', '/api/v1/auth/login', { email: `tec${tag}@exemplo.com`, password: 'senha-tecnico-1' })).status).toBe(403);
+    // Reativar e redefinir a senha.
+    expect((await api(srv.base, 'PATCH', `/api/v1/admin/users/${techId}`, { active: true, password: 'nova-senha-tec-1', unitId: null }, admin)).status).toBe(200);
+    expect((await api(srv.base, 'POST', '/api/v1/auth/login', { email: `tec${tag}@exemplo.com`, password: 'nova-senha-tec-1' })).status).toBe(200);
+
+    const meAdmin = await api(srv.base, 'GET', '/api/v1/me', undefined, admin);
+    const last = await api(srv.base, 'PATCH', `/api/v1/admin/users/${meAdmin.body.user.id}`, { role: 'technician' }, admin);
+    expect(last.status).toBe(409);
+    expect(last.body.error).toBe('LAST_ADMIN');
+    expect((await api(srv.base, 'PATCH', `/api/v1/admin/users/${meAdmin.body.user.id}`, { active: false }, admin)).status).toBe(409);
+
+    const audit = await api(srv.base, 'GET', '/api/v1/admin/audit?limit=50', undefined, admin);
+    const events = audit.body.events.map((e: any) => e.event);
+    expect(events).toEqual(expect.arrayContaining(['unit_created', 'user_created', 'user_updated', 'device_updated']));
+    const upd = audit.body.events.find((e: any) => e.event === 'user_updated' && e.detail.passwordReset);
+    expect(JSON.stringify(upd.detail)).not.toContain('nova-senha');
+  });
+
+  it('excluir unidade deixa usuários e dispositivos sem unidade', async () => {
+    expect((await api(srv.base, 'DELETE', `/api/v1/admin/units/${unitId}`, undefined, admin)).status).toBe(200);
+    expect((await api(srv.base, 'DELETE', `/api/v1/admin/units/${unitId}`, undefined, admin)).status).toBe(404);
+    const list = await api(srv.base, 'GET', '/api/v1/admin/devices', undefined, admin);
+    expect(list.body.devices.every((d: any) => d.unitId !== unitId)).toBe(true);
   });
 });
 

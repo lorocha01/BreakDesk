@@ -1,8 +1,8 @@
-//! Signaling-level E2E probe: acts as a *viewer* against a real Nexo server and a running
-//! `nexo-hostd`, using the same protocol as the desktop UI (register → token → WS → connect
-//! unattended → signed offer/answer → trickle ICE → password over the data channel → H.264 RTP).
+//! Signaling-level E2E probe: acts as a *viewer* against a real BreakDesk server and a running
+//! `breakdesk-hostd`, using the same protocol as the desktop UI (register → token → WS → connect
+//! password mode → signed offer/answer → trickle ICE → password over the data channel → H.264 RTP).
 //!
-//!   cargo run -p nexo-core --features hostd --example e2e_viewer -- <server> <hostId> <password>
+//!   cargo run -p breakdesk-core --features hostd --example e2e_viewer -- <server> <hostId> <password>
 
 use anyhow::{bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -12,8 +12,8 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-use nexo_core::identity::{self, Identity};
-use nexo_core::protocol::IceServer;
+use breakdesk_core::identity::{self, Identity};
+use breakdesk_core::protocol::IceServer;
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
 use webrtc::api::APIBuilder;
@@ -80,7 +80,9 @@ async fn main() -> Result<()> {
             }
         }
     });
-    out_tx.send(json!({"type":"connect","reqId":"r1","targetId":host_id,"mode":"unattended","viewerName":"Probe Viewer"}))?;
+    out_tx.send(
+        json!({"type":"connect","reqId":"r1","targetId":host_id,"viewerName":"Probe Viewer"}),
+    )?;
 
     let mut m = MediaEngine::default();
     m.register_default_codecs()?;

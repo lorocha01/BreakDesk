@@ -33,12 +33,12 @@ jobs:
       - name: clippy
         run: |
           mkdir -p desktop/dist && [ -f desktop/dist/index.html ] || echo '<!doctype html>' > desktop/dist/index.html
-          cargo clippy -p nexo-core --features hostd --all-targets -- -D warnings
-          cargo clippy -p nexo-desktop -- -D warnings
+          cargo clippy -p breakdesk-core --features hostd --all-targets -- -D warnings
+          cargo clippy -p breakdesk-desktop -- -D warnings
       - name: unit + integration tests (with a virtual display for real capture/H.264)
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo test -p nexo-core --features hostd
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo test -p breakdesk-core --features hostd
       - name: capture/encode self-test
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p nexo-core --features hostd --bin nexo-hostd -- --selftest 30
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p breakdesk-core --features hostd --bin breakdesk-hostd -- --selftest 30
 
   windows:
     name: Windows installer (NSIS + MSI)
@@ -56,21 +56,21 @@ jobs:
         working-directory: desktop
         run: npm ci
       - name: Core tests (Windows input/capture code paths)
-        run: cargo test -p nexo-core
+        run: cargo test -p breakdesk-core
       - name: Build installers
         working-directory: desktop
         env:
-          VITE_NEXO_SERVER: ${{ vars.NEXO_SERVER_URL }}
+          VITE_BREAKDESK_SERVER: ${{ vars.BREAKDESK_SERVER_URL }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build
       - name: Build headless agent
-        run: cargo build --release -p nexo-core --features hostd --bin nexo-hostd
+        run: cargo build --release -p breakdesk-core --features hostd --bin breakdesk-hostd
       - uses: actions/upload-artifact@v4
         with:
-          name: nexo-windows
+          name: breakdesk-windows
           path: |
             target/release/bundle/nsis/*.exe
             target/release/bundle/msi/*.msi
-            target/release/nexo-hostd.exe
+            target/release/breakdesk-hostd.exe
           if-no-files-found: error
