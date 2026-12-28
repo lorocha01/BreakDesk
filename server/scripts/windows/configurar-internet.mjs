@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { duckdns, publicUrlOf } from './internet.mjs';
+import { explain, openPorts } from './upnp.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDir =
@@ -23,8 +24,8 @@ const queued = [];
 const waiting = [];
 rl.on('line', (l) => (waiting.length ? waiting.shift()(l) : queued.push(l)));
 rl.on('close', () => waiting.splice(0).forEach((w) => w('')));
-const ask = async (q, def = '') => {
-  process.stdout.write(def ? `${q} [${def}]: ` : `${q}: `);
+const ask = async (q, def = '', shown = def) => {
+  process.stdout.write(def ? `${q} [${shown}]: ` : `${q}: `);
   const line = queued.length ? queued.shift() : await new Promise((r) => waiting.push(r));
   return line.trim() || def;
 };
@@ -36,7 +37,7 @@ say();
 say('Este PC vai ser o servidor público do BreakDesk. Você precisa de:');
 say('  1. Um endereço gratuito no DuckDNS: entre em https://www.duckdns.org');
 say('     (login com Google ou GitHub), crie um subdomínio e copie o "token".');
-say('  2. Acesso ao roteador desta rede, para encaminhar uma porta para este PC.');
+say('  2. Um roteador que aceite abrir portas. O assistente tenta fazer isso sozinho (UPnP).');
 say();
 if (cfg.publicDomain) say(`Configuração atual: ${publicUrlOf(cfg)}`);
 say('(Para DESLIGAR o acesso pela internet, digite "desligar" no subdomínio.)');
@@ -58,7 +59,7 @@ if (!/^[a-z0-9-]{1,63}$/.test(sub)) {
   say('Subdomínio inválido. Use só letras, números e hífen.');
   process.exit(1);
 }
-const token = await ask('Token do DuckDNS', cfg.duckdnsToken || '');
+const token = await ask('Token do DuckDNS', cfg.duckdnsToken || '', 'Enter mantém o atual');
 const httpsPort = Number(await ask('Porta HTTPS a liberar no roteador', String(cfg.httpsPort || 443)));
 if (!/^[0-9a-f-]{30,40}$/i.test(token) || !(httpsPort > 0 && httpsPort < 65536)) {
   say('Token ou porta inválidos.');
@@ -80,23 +81,43 @@ try {
 }
 writeFileSync(cfgFile, JSON.stringify(next, null, 2));
 
+const turnPort = Number(next.turnPort || 3478);
+const ports = [
+  { port: httpsPort, protocol: 'TCP' },
+  { port: turnPort, protocol: 'UDP' },
+];
+say();
+say('Abrindo as portas no roteador...');
+const router = next.upnp === false ? null : await openPorts(ports);
+const result = explain(router, publicIp, ports);
 const lan = Object.values(networkInterfaces())
   .flat()
   .filter((i) => i && i.family === 'IPv4' && !i.internal)
   .map((i) => i.address);
-const cgnat = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(publicIp);
 
 say();
-say('================ FALTA SÓ O ROTEADOR ================');
-say(`No roteador, crie um "Encaminhamento de porta" (Port Forwarding / Virtual Server):`);
-say(`  Porta externa: ${httpsPort}  ->  IP interno: ${lan[0] || '(IP deste PC)'}  porta ${httpsPort}  (protocolo TCP)`);
-if (lan.length > 1) say(`  (IPs deste PC: ${lan.join(', ')} — use o da rede do roteador)`);
-say('Dica: no roteador, fixe o IP deste PC (reserva DHCP) para o encaminhamento não quebrar.');
-say();
-say('Atenção: se o seu provedor usa CGNAT, encaminhar porta não funciona.');
-say('Para saber: compare o "IP WAN" mostrado no roteador com ' + (publicIp || 'o IP acima') + '.');
-say('Se forem diferentes (ou o WAN começar com 100.64 a 100.127), peça ao provedor um IP público.');
-if (cgnat) say('>>> O IP detectado parece ser CGNAT. Fale com o provedor antes de continuar. <<<');
+if (result.ok) {
+  say('================ ROTEADOR CONFIGURADO ================');
+  result.lines.forEach((l) => say(l));
+} else if (result.blocked) {
+  say('================ SUA INTERNET NÃO PERMITE ================');
+  result.lines.forEach((l) => say(l));
+} else {
+  say('================ FALTA SÓ O ROTEADOR ================');
+  say(result.lines[0]);
+  const target = router?.lanIp || lan[0] || '(IP deste PC)';
+  say('No roteador, crie dois "Encaminhamentos de porta" (Port Forwarding / Virtual Server):');
+  say(`  1. Porta externa: ${httpsPort}  ->  IP interno: ${target}  porta ${httpsPort}  (protocolo TCP)`);
+  say(`  2. Porta externa: ${turnPort}  ->  IP interno: ${target}  porta ${turnPort}  (protocolo UDP)`);
+  say('A segunda é o relay: sem ela, conexões por 4G ou redes de empresa podem não completar.');
+  if (!router?.lanIp && lan.length > 1) say(`  (IPs deste PC: ${lan.join(', ')} — use o da rede do roteador)`);
+  say('Dica: no roteador, fixe o IP deste PC (reserva DHCP) para o encaminhamento não quebrar.');
+  if (!router?.wanIp) {
+    say();
+    say('Confira também se o "IP WAN" mostrado no roteador é ' + (publicIp || 'o IP acima') + '.');
+    say('Se for diferente, o provedor usa CGNAT: peça um IP público, porque abrir porta não adianta.');
+  }
+}
 say();
 say('Depois:');
 say('  1. Feche e abra o "Servidor BreakDesk" (na 1ª vez ele pede o certificado HTTPS, ~1 min).');

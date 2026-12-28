@@ -72,6 +72,8 @@ Variáveis: `STUN_URLS`, `TURN_URLS` (separadas por vírgula), `TURN_SECRET`. `S
 STUN (vazio = `stun.l.google.com`); o servidor não sobe com `turn:`/`turns:` em `STUN_URLS` nem com
 URLs que não sejam `turn:`/`turns:` em `TURN_URLS`. Produção: `turn:` UDP e TCP na 3478 e
 `turns:turn.<domínio>:443?transport=tcp` (TLS na 443, separado do HTTPS por SNI — `infra/README.md`).
+Com `TURN_LOCAL_PORT` (PC como servidor), quem conecta direto pela rede local recebe
+`turn:<endereço interno do servidor>:<porta>` no lugar de `TURN_URLS`; ttl 24 h nesse modo.
 
 ## 3. Sinalização — WebSocket `/ws?token=<device jwt>`
 

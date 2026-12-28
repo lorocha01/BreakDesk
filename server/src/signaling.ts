@@ -9,7 +9,7 @@ import type { Config } from './config.js';
 import type { Db } from './db.js';
 import type { Tokens } from './tokens.js';
 import { accumulate, MetricsSchema, metricsParams, UPDATE_METRICS_SQL, type MetricsAcc } from './sessionMetrics.js';
-import { iceServersFor } from './turn.js';
+import { iceServersFor, lanTurnUrl } from './turn.js';
 
 /* ------------------------------------------------------------------ tipos */
 
@@ -40,6 +40,7 @@ interface Conn {
   ws: WebSocket;
   deviceId: string;
   ip: string;
+  lanTurn: string | null;
   lastSeen: number;
   replaced: boolean;
   queue: Promise<void>;
@@ -190,7 +191,7 @@ export class SignalingHub {
         ws.close(WS_CLOSE_UNAUTHORIZED, 'unauthorized');
         return;
       }
-      this.onConnection(ws, info, this.clientIp(req));
+      this.onConnection(ws, info, this.clientIp(req), lanTurnUrl(this.cfg, req));
     });
   }
 
@@ -203,14 +204,14 @@ export class SignalingHub {
     return d ? { deviceId: d.id, name: d.name, os: d.os, fingerprint: d.fingerprint, publicKey: d.public_key.toString('base64') } : null;
   }
 
-  private onConnection(ws: WebSocket, info: PartyInfo, ip: string): void {
+  private onConnection(ws: WebSocket, info: PartyInfo, ip: string, lanTurn: string | null): void {
     const id = info.deviceId;
     const prev = this.conns.get(id);
     if (prev) {
       prev.replaced = true;
       prev.ws.close(WS_CLOSE_REPLACED, 'replaced');
     }
-    const conn: Conn = { ws, deviceId: id, ip, lastSeen: Date.now(), replaced: false, queue: Promise.resolve() };
+    const conn: Conn = { ws, deviceId: id, ip, lanTurn, lastSeen: Date.now(), replaced: false, queue: Promise.resolve() };
     this.conns.set(id, conn);
     void this.db.query('UPDATE devices SET last_seen_at=now() WHERE id=$1', [id]).catch(() => {});
 
@@ -529,7 +530,7 @@ export class SignalingHub {
       mode: s.mode,
       peer,
       permissions: s.permissions,
-      iceServers: iceServersFor(this.cfg, self.deviceId).iceServers,
+      iceServers: iceServersFor(this.cfg, self.deviceId, this.conns.get(self.deviceId)?.lanTurn).iceServers,
       ...(resumed ? { resumed: true } : {}),
     };
   }

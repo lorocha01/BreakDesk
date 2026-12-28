@@ -51,6 +51,12 @@
   gravados apenas na pasta escolhida; nomes duplicados recebem sufixo.
 - coturn configurado com `denied-peer-ip` para faixas privadas (evita uso do relay para atacar a
   rede interna do servidor), sem multicast e sem CLI.
+- `breakdesk-relay` (PC como servidor): mesmas faixas negadas; do próprio IP público, só aceita portas de
+  alocações ativas, entregues internamente. Limites: 200 alocações, 12 por dispositivo e 100
+  requisições de controle por segundo. Recebe só o `TURN_SECRET`, por variável de ambiente.
+- Portas no roteador (`upnp.mjs`): só com o acesso pela internet ligado, o servidor pede por UPnP as portas
+  HTTPS (TCP) e do relay (UDP) para este PC, com validade de 2 h renovada enquanto ele roda. Só conversa
+  com aparelhos da rede local. `"upnp": false` no `config.json` desliga.
 - **Sempre usar relay** (`forceRelay` no app, `--force-relay` no agente): o computador nunca expõe
   candidatos diretos (IP local ou público) ao outro lado; todo o tráfego passa pelo TURN, ainda
   cifrado de ponta a ponta.

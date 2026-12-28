@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["core", "desktop/src-tauri"]
+members = ["core", "desktop/src-tauri", "relay"]
 # Cópia com patch, testada à parte: cargo test --manifest-path third_party/webrtc-ice/Cargo.toml
 exclude = ["third_party/webrtc-ice"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Proprietary"
 authors = ["BreakDesk"]

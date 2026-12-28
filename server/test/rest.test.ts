@@ -85,6 +85,22 @@ describe('identidade do dispositivo', () => {
     expect(p.body).toMatchObject({ deviceId: d.deviceId, name: 'Renomeado', publicKey: d.publicKey, fingerprint: d.fingerprint, online: false });
   });
 
+  it('com relay local, quem está na rede usa o endereço interno e quem vem pelo proxy, o público', async () => {
+    const s = await startServer({ turnLocalPort: 3478, turnUrls: ['turn:casa.duckdns.org:3478?transport=udp'], trustProxy: '127.0.0.1' });
+    try {
+      const d = await newDevice(s.base);
+      const ice = async (headers: Record<string, string> = {}) => {
+        const r = await fetch(`${s.base}/api/v1/ice`, { headers: { authorization: `Bearer ${d.token}`, ...headers } });
+        const { iceServers } = (await r.json()) as any;
+        return iceServers.find((x: any) => x.username).urls;
+      };
+      expect(await ice()).toEqual(['turn:127.0.0.1:3478?transport=udp']);
+      expect(await ice({ 'x-forwarded-for': '177.10.20.30' })).toEqual(['turn:casa.duckdns.org:3478?transport=udp']);
+    } finally {
+      await s.close();
+    }
+  });
+
   it('GET /ice gera credenciais TURN efêmeras no formato do coturn', async () => {
     const d = await newDevice(srv.base);
     const r = await api(srv.base, 'GET', '/api/v1/ice', undefined, d.token);

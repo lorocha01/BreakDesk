@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "breakdesk-core",
@@ -563,6 +563,20 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "breakdesk-relay"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "parking_lot",
+ "ring",
+ "tokio",
+ "turn",
+ "webrtc-util",
 ]
 
 [[package]]

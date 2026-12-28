@@ -9,6 +9,8 @@ import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { publicUrlOf, startInternet } from './internet.mjs';
+import { startRelay } from './relay.mjs';
+import { explain, openPorts } from './upnp.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Dados graváveis pelo usuário (a pasta de instalação em Arquivos de Programas é só leitura).
@@ -35,9 +37,24 @@ process.env.DATABASE_URL ??= 'pglite:' + path.join(dataDir, 'db');
 process.env.MIGRATE_ON_START ??= 'true';
 process.env.BREAKDESK_INSTANCE_ID ??= cfg.instanceId;
 process.env.LOG_LEVEL ??= 'warn';
+const publicUrl = publicUrlOf(cfg);
+// Relay próprio (breakdesk-relay), só com acesso pela internet ligado. Quem definir `turnUrls` e
+// `turnSecret` no config.json usa um TURN externo no lugar dele.
+const relayBin = process.env.BREAKDESK_RELAY_BIN || path.join(here, 'breakdesk-relay.exe');
+const turnPort = Number(cfg.turnPort || 3478);
+const ownRelay = Boolean(publicUrl && !cfg.turnUrls && !process.env.TURN_URLS && existsSync(relayBin));
+if (ownRelay) {
+  if (!cfg.turnSecret) {
+    cfg.turnSecret = randomBytes(32).toString('hex');
+    writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+  }
+  process.env.TURN_URLS = `turn:${cfg.publicDomain}:${turnPort}?transport=udp`;
+  process.env.TURN_LOCAL_PORT ??= String(turnPort);
+  // O relay confere a validade também nas renovações: cobre sessões longas.
+  process.env.TURN_TTL_SEC ??= String(24 * 3600);
+}
 if (cfg.turnUrls) process.env.TURN_URLS ??= cfg.turnUrls;
 if (cfg.turnSecret) process.env.TURN_SECRET ??= cfg.turnSecret;
-const publicUrl = publicUrlOf(cfg);
 if (publicUrl) {
   // Anunciado na descoberta da rede local: os apps aprendem o endereço da internet sozinhos.
   process.env.BREAKDESK_PUBLIC_URL ??= publicUrl;
@@ -81,8 +98,33 @@ console.log('');
 
 if (publicUrl) {
   const log = (m) => console.log('  [internet] ' + m);
-  startInternet({ cfg, dataDir, localPort: port, log }).then(
-    () => log('Pronto: ' + publicUrl),
+  const relay = ownRelay
+    ? startRelay({ bin: relayBin, secret: process.env.TURN_SECRET, realm: cfg.publicDomain, port: turnPort, log })
+    : null;
+  let publicIp = '';
+  const onPublicIp = (ip) => {
+    publicIp = ip;
+    relay?.setPublicIp(ip);
+  };
+  // Abre as portas no roteador e renova antes de a validade (2 h) acabar. Só escreve na janela
+  // quando a situação muda. `"upnp": false` no config.json desliga.
+  const ports = [{ port: Number(cfg.httpsPort || 443), protocol: 'TCP' }];
+  if (ownRelay) ports.push({ port: turnPort, protocol: 'UDP' });
+  let last = '';
+  const routerPorts = async () => {
+    const { lines } = explain(await openPorts(ports), publicIp, ports);
+    if (lines.join() !== last) lines.forEach(log);
+    last = lines.join();
+  };
+  startInternet({ cfg, dataDir, localPort: port, onPublicIp, log }).then(
+    async () => {
+      log('Pronto neste PC: ' + publicUrl);
+      if (cfg.upnp !== false) {
+        await routerPorts();
+        setInterval(routerPorts, 50 * 60_000).unref();
+      }
+      log(`Teste no celular com o Wi-Fi desligado: ${publicUrl}/healthz`);
+    },
     (e) => {
       log('Acesso pela internet indisponível: ' + e.message);
       log('A rede local continua funcionando normalmente.');

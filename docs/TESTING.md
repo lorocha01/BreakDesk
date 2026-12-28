@@ -4,8 +4,9 @@
 
 | Suíte | Comando | O que cobre |
 |---|---|---|
-| Servidor (38 testes, PostgreSQL real) | `cd server && npm test` | Registro idempotente, 1ª conta admin e cadastro fechado, papéis admin/técnico/auditor, unidades, desativação imediata de conta, proteção do último admin, modo decidido pelo host no aceite, desafio/assinatura Ed25519, tokens, contas e bloqueio de login, credenciais TURN (HMAC conferido), fluxo completo de sinalização com dois WebSockets (connect → incoming → accept → relay → end), recusa, cancelamento, timeout, alvo offline, rate limits, substituição de socket, retomada e `peer_lost`, histórico com duração e auditoria, métricas de qualidade (só o viewer, só sessão ativa, validação, descarte de rajadas, médias e máximos) |
+| Servidor (45 testes, PostgreSQL real) | `cd server && npm test` | Registro idempotente, 1ª conta admin e cadastro fechado, papéis admin/técnico/auditor, unidades, desativação imediata de conta, proteção do último admin, modo decidido pelo host no aceite, desafio/assinatura Ed25519, tokens, contas e bloqueio de login, credenciais TURN (HMAC conferido), fluxo completo de sinalização com dois WebSockets (connect → incoming → accept → relay → end), recusa, cancelamento, timeout, alvo offline, rate limits, substituição de socket, retomada e `peer_lost`, histórico com duração e auditoria, abertura de portas por UPnP e aviso de CGNAT (roteador simulado), métricas de qualidade (só o viewer, só sessão ativa, validação, descarte de rajadas, médias e máximos) |
 | Núcleo Rust (31 testes no Linux) | `cargo test -p breakdesk-core` | Senha temporária (alfabeto, tamanho, renovação), senha permanente, vetor RFC 8032, fingerprint, conversão BT.601/escala, IDR H.264 (SPS/PPS/IDR), leitura de tipos NAL, mapa de teclas, sanitização de caminhos, cabeçalho de quadros, bloqueio de senha, formato das configurações. No Windows, mais 2: conversão AVCC→Annex-B e codificação real pelo Media Foundation (pulado se a máquina não tiver MFT H.264) |
+| Relay (10 testes) | `cargo test -p breakdesk-relay` | Credenciais, tráfego entre duas alocações sem hairpin NAT, bloqueio da rede interna, pacotes inválidos e gigantes, limites |
 | Autoteste do pipeline de vídeo | `breakdesk-hostd --selftest [quadros]` | Captura e codifica a tela real com os backends escolhidos (imprime quais), confere Annex-B, IDR inicial com SPS/PPS e que um pedido de keyframe é atendido. Em Linux/Xvfb: `X11` + `OpenH264` |
 | Sessão de host em processo | `DISPLAY=:99 cargo test -p breakdesk-core --test host_session` | Motor de host contra um viewer webrtc-rs: senha permanente errada/certa, senha temporária, aceite na tela e recusa do aceite quando não permitido, ping, chat, listagem, upload, upload malicioso `../` bloqueado, download recursivo, RTP H.264 real; bloqueio de mouse/teclado (permissão, atalho local, queda e fim da sessão) e volume, com controles simulados |
 | UI (viewer web) contra host simulado | `node desktop/tests/e2e-viewer-fakehost.cjs` | Toda a UI do viewer, incluindo protocolo de arquivos e chat |
@@ -22,6 +23,10 @@ Depois a interface web real é aberta no Chromium (Playwright) e roda dois cená
 - **p2p**: conexão direta.
 - **relay**: o viewer só pode usar candidatos TURN (`iceTransportPolicy: 'relay'`), simulando
   redes que não permitem conexão direta. O tráfego passa pelo coturn.
+
+Com `SERVER_KIND=pc e2e/run.sh`, o servidor é o do PC Windows (`iniciar.mjs`, banco embutido e
+`breakdesk-relay` no lugar do coturn), com um IP público que não responde: o cenário relay só passa se
+o relay ligar as duas pontas internamente.
 
 Em cada cenário (15 verificações, 30 no total):
 1. Viewer registra e fica online.

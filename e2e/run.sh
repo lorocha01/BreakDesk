@@ -2,6 +2,7 @@
 # E2E real (Linux): servidor + PostgreSQL + coturn + breakdesk-hostd (Rust, capturando um Xvfb)
 # + interface web real no Chromium (Playwright). Testa P2P e relay TURN forçado.
 #   e2e/run.sh            # host = agente headless breakdesk-hostd
+#   SERVER_KIND=pc e2e/run.sh      # servidor como no PC Windows (iniciar.mjs + PGlite + breakdesk-relay)
 #   HOST_KIND=desktop e2e/run.sh   # host = app desktop Tauri real (UI + orquestração TS + núcleo Rust)
 # Requisitos: Xvfb, xterm, xdotool, turnserver (coturn), postgresql 16, node 22, cargo.
 set -euo pipefail
@@ -31,6 +32,26 @@ if [ "$HOST_KIND" = desktop ]; then
   ( cd "$ROOT" && cargo build -q -p breakdesk-desktop --features tauri/custom-protocol )
 fi
 
+if [ "${SERVER_KIND:-vps}" = pc ]; then
+[ "$HOST_KIND" = hostd ] || { echo "SERVER_KIND=pc usa HOST_KIND=hostd"; exit 1; }
+# 2-3) PC como servidor: os mesmos scripts do instalador, com um DuckDNS de mentira cujo IP não
+# responde. No cenário relay, o vídeo só passa se o breakdesk-relay ligar as duas pontas por dentro.
+( cd "$ROOT" && cargo build -q -p breakdesk-relay )
+PC="$WORK/pc"; mkdir -p "$PC/dados"
+cp "$ROOT"/server/scripts/windows/*.mjs "$PC/"; ln -s "$ROOT/server/dist" "$PC/dist"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=casa.duckdns.org \
+  -keyout "$PC/key.pem" -out "$PC/cert.pem" 2>/dev/null
+cat > "$PC/dados/config.json" <<JSON
+{"port":$SERVER_PORT,"publicDomain":"casa.duckdns.org","duckdnsToken":"teste","httpsPort":8493,"turnPort":3479,"upnp":false,
+ "tlsCertFile":"$PC/cert.pem","tlsKeyFile":"$PC/key.pem"}
+JSON
+node -e "require('http').createServer((q,r)=>r.end('OK\n203.0.113.7\n\nNOCHANGE')).listen(8494,'127.0.0.1')" & PIDS+=($!)
+sleep 0.5
+BREAKDESK_DATA_DIR="$PC/dados" BREAKDESK_RELAY_BIN="$ROOT/target/debug/breakdesk-relay" BREAKDESK_DUCKDNS_URL=http://127.0.0.1:8494/update \
+  STUN_URLS="stun:127.0.0.1:3479" CORS_ORIGINS='*' DISCOVERY=false node "$PC/iniciar.mjs" > "$WORK/out/server.log" 2>&1 & PIDS+=($!)
+for _ in $(seq 1 150); do grep -q 'Relay ativo' "$WORK/out/server.log" && break; sleep 0.2; done
+grep -q 'Relay ativo' "$WORK/out/server.log" || { cat "$WORK/out/server.log"; exit 1; }
+else
 # 2) coturn local (loopback liberado só para teste)
 turnserver -n --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --listening-port=3479 \
   --use-auth-secret --static-auth-secret="$TURN_SECRET" --realm=breakdesk.e2e \
@@ -42,6 +63,7 @@ PIDS+=($!)
 ( cd "$ROOT/server" && PORT=$SERVER_PORT PGPORT=5495 TURN_SECRET="$TURN_SECRET" \
   TURN_URLS="turn:127.0.0.1:3479?transport=udp" STUN_URLS="stun:127.0.0.1:3479" \
   scripts/dev.sh --detach )
+fi
 
 # 4) Tela virtual com um terminal em tela cheia (foco segue o ponteiro, sem WM)
 Xvfb $DISP -screen 0 1600x900x24 -nolisten tcp >/dev/null 2>&1 &

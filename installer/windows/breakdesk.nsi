@@ -122,10 +122,12 @@ SectionEnd
 
 Section /o "Servidor BreakDesk (apenas 1 computador da rede)" SecServer
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
+  nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
   SetOutPath "$INSTDIR\Servidor"
   File /r "staging\server\*.*"
   DetailPrint "Liberando o servidor no Firewall do Windows..."
   !insertmacro FirewallRule "BreakDesk Servidor" "$INSTDIR\Servidor\node\node.exe"
+  !insertmacro FirewallRule "BreakDesk Relay" "$INSTDIR\Servidor\breakdesk-relay.exe"
   CreateShortcut "$SMPROGRAMS\BreakDesk\Servidor BreakDesk.lnk" "$INSTDIR\Servidor\Iniciar servidor BreakDesk.bat" "" "$INSTDIR\breakdesk.ico"
   CreateShortcut "$SMPROGRAMS\BreakDesk\Configurar acesso pela internet.lnk" "$INSTDIR\Servidor\Configurar acesso pela internet.bat" "" "$INSTDIR\breakdesk.ico"
   CreateShortcut "$DESKTOP\Servidor BreakDesk.lnk" "$INSTDIR\Servidor\Iniciar servidor BreakDesk.bat" "" "$INSTDIR\breakdesk.ico"
@@ -149,8 +151,10 @@ Section "Uninstall"
   SetRegView 64
   nsExec::Exec 'taskkill /IM BreakDesk.exe /F'
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
+  nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk Servidor"'
+  nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk Relay"'
   Delete "$DESKTOP\BreakDesk.lnk"
   Delete "$DESKTOP\Servidor BreakDesk.lnk"
   Delete "$SMSTARTUP\Servidor BreakDesk.lnk"
