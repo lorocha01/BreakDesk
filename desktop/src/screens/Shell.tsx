@@ -6,6 +6,7 @@ import { formatId } from '../lib/format';
 import { controller } from '../session/controller';
 import { setApp, useApp, type View } from '../store/app';
 import { Logo } from '../components/ui';
+import { UpdateBar } from '../components/UpdateBar';
 import { StatusPill } from '../components/StatusPill';
 import { NotificationsButton } from '../components/Notifications';
 import { Home } from './Home';
@@ -78,6 +79,7 @@ export function Shell() {
             <NotificationsButton />
           </div>
         </header>
+        {view !== 'settings' && <UpdateBar />}
         {serverError && conn !== 'online' && (
           <div className="banner warn" role="alert">
             <div>

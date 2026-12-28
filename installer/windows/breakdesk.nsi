@@ -16,7 +16,12 @@ ManifestDPIAware true
 !define WV2KEY "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 Name "${APPNAME}"
-OutFile "BreakDesk-Setup-${VERSION}.exe"
+; -DSERVER_DEFAULT: mesmo conteúdo, com a parte do servidor já marcada (para o PC servidor).
+!ifdef SERVER_DEFAULT
+  OutFile "BreakDesk-Setup-SERVIDOR-${VERSION}.exe"
+!else
+  OutFile "BreakDesk-Setup-${VERSION}.exe"
+!endif
 InstallDir "$PROGRAMFILES64\BreakDesk"
 InstallDirRegKey HKLM "${UNINSTKEY}" "InstallLocation"
 RequestExecutionLevel admin
@@ -26,6 +31,8 @@ BrandingText "BreakDesk ${VERSION}"
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
+!include "Sections.nsh"
 
 !define MUI_ICON "staging\breakdesk.ico"
 !define MUI_UNICON "staging\breakdesk.ico"
@@ -52,14 +59,6 @@ VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "CompanyName" "${PUBLISHER}"
 VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "LegalCopyright" "${PUBLISHER}"
-
-Function .onInit
-  ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "O BreakDesk requer Windows 64 bits."
-    Abort
-  ${EndIf}
-  SetRegView 64
-FunctionEnd
 
 !macro FirewallRule NAME PROGRAM
   ; O Windows cria regras de BLOQUEIO quando alguém recusa o aviso do Firewall, e elas vencem
@@ -120,7 +119,14 @@ Section "BreakDesk (aplicativo)" SecApp
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoRepair" 1
 SectionEnd
 
-Section /o "Servidor BreakDesk (apenas 1 computador da rede)" SecServer
+!ifdef SERVER_DEFAULT
+  !define SERVER_OPT ""
+!else
+  !define SERVER_OPT "/o"
+!endif
+Section ${SERVER_OPT} "Servidor BreakDesk (apenas 1 computador da rede)" SecServer
+  ; Fecha a janela do servidor em uso (senão ela fica aberta, parada, e segura os arquivos).
+  nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter \"Name=$\'cmd.exe$\'\" | Where-Object { $$_.CommandLine -like \"*Iniciar servidor BreakDesk*\" } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"'
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
   nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
   SetOutPath "$INSTDIR\Servidor"
@@ -141,6 +147,32 @@ Section "-Abrir servidor ao final"
     Exec '"$WINDIR\explorer.exe" "$INSTDIR\Servidor\Iniciar servidor BreakDesk.bat"'
   ${EndIf}
 SectionEnd
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "O BreakDesk requer Windows 64 bits."
+    Abort
+  ${EndIf}
+  SetRegView 64
+  ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
+  ${If} $0 != ""
+    StrCpy $INSTDIR $0
+  ${EndIf}
+  ; Atualização num PC que já é servidor: atualiza o servidor também.
+  ${If} ${FileExists} "$INSTDIR\Servidor\iniciar.mjs"
+    !insertmacro SelectSection ${SecServer}
+  ${EndIf}
+FunctionEnd
+
+; Atualização automática (/S /UPDATE /R): reabre o aplicativo. Pelo Explorer, para não herdar
+; os direitos de administrador do instalador.
+Function .onInstSuccess
+  ${GetParameters} $0
+  ${GetOptions} $0 "/R" $1
+  ${IfNot} ${Errors}
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\BreakDesk.exe"'
+  ${EndIf}
+FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "O aplicativo BreakDesk. Instale em todos os computadores."

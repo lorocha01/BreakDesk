@@ -154,6 +154,13 @@ export interface HostState {
   blockedHotkey?: string | null;
 }
 
+export interface UpdateState {
+  version: string;
+  notes?: string;
+  phase: 'downloading' | 'ready' | 'installing';
+  progress: number;
+}
+
 export interface IncomingRequest {
   sessionId: string;
   /** attended: pedido antes da conexão (aceitar inicia a sessão).
@@ -187,6 +194,7 @@ export interface AppState {
   host: HostState | null;
   incoming: IncomingRequest[];
   securityAlert: SecurityAlert | null;
+  update: UpdateState | null;
   pendingPassword: string | null;
   /** Senha temporária exibida na tela inicial (só existe na memória do app). */
   tempPassword: string | null;
@@ -220,6 +228,7 @@ export const useApp = create<AppState>(() => ({
   host: null,
   incoming: [],
   securityAlert: null,
+  update: null,
   pendingPassword: null,
   tempPassword: null,
 }));

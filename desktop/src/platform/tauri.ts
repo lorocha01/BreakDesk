@@ -99,10 +99,19 @@ export const tauriPlatform: Platform = {
     return {
       available: true,
       version: update.version,
-      install: async () => {
-        // On Windows the installer closes and relaunches the app itself.
-        await update.downloadAndInstall();
+      notes: update.body,
+      download: async (onProgress) => {
+        let total = 0;
+        let got = 0;
+        await update.download((e) => {
+          if (e.event === 'Started') total = e.data.contentLength ?? 0;
+          else if (e.event === 'Progress') {
+            got += e.data.chunkLength;
+            if (total) onProgress(Math.min(1, got / total));
+          }
+        });
       },
+      install: () => update.install(),
     };
   },
   notify(title, body) {

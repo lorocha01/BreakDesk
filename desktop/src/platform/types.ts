@@ -32,6 +32,10 @@ export interface DownloadSink {
 export interface UpdateInfo {
   available: boolean;
   version?: string;
+  notes?: string;
+  /** Baixa e confere a assinatura; `onProgress` de 0 a 1. */
+  download?: (onProgress: (p: number) => void) => Promise<void>;
+  /** Fecha o app e roda o instalador, que o reabre. Falha se o usuário recusar a permissão. */
   install?: () => Promise<void>;
 }
 

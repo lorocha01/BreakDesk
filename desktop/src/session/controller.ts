@@ -1,4 +1,5 @@
 // App controller: boot, device registration/auth, signaling dispatch, outgoing sessions.
+import { startAutoUpdate } from './updater';
 import { Api, ApiError } from '../net/api';
 import { Signaling, wsUrlFrom } from '../net/signaling';
 import { DEFAULT_SERVER_URL, isPublicServer } from '../net/protocol';
@@ -149,6 +150,7 @@ class Controller {
     // A interface aparece imediatamente; a procura do servidor roda em segundo plano.
     setApp({ booted: true });
     void this.bootNetwork(settings.serverUrl);
+    startAutoUpdate();
   }
 
   private async bootNetwork(_serverUrl: string) {
@@ -175,6 +177,8 @@ class Controller {
    *  - Servidor da rede anuncia o endereço público configurado -> usa a rede local (efetivo).
    *  - Modo rede local (http://) -> adota o servidor canônico da rede e, se ele tiver endereço
    *    público (PC servidor com acesso pela internet), salva o público para quando sair da rede.
+   *  - Este computador é o servidor e ainda não tem acesso pela internet -> usa o próprio. Só vale
+   *    para o servidor local: um desconhecido na rede não pode tomar o lugar do público.
    *  - Nada encontrado -> volta ao endereço configurado.
    */
   private async resolveServer(found: DiscoveredServer[]): Promise<boolean> {
@@ -193,7 +197,7 @@ class Controller {
       }
       this.effectiveUrl = canon.publicUrl ? canon.url : null;
     } else {
-      this.effectiveUrl = null;
+      this.effectiveUrl = found.find((s) => /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(s.url))?.url ?? null;
     }
     const after = this.serverUrl();
     if (after !== before) platform.log?.('info', `servidor efetivo: ${after}`);

@@ -1,7 +1,6 @@
 import { DEFAULT_SERVER_URL, isPublicServer } from '../net/protocol';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Cpu,
   Gauge,
   Info,
   KeyRound,
@@ -26,6 +25,8 @@ import { forgetPeer } from '../session/trust';
 import { notify, setApp, toast, useApp } from '../store/app';
 import type { AccessSettings, ApprovalMode, PasswordUse, Permissions, QualityPreset, Settings } from '../net/protocol';
 import type { AccountDevice, UserInfo } from '../net/api';
+import { UpdateBar } from '../components/UpdateBar';
+import { checkForUpdate } from '../session/updater';
 import { Avatar, BrandMark, Field, Segmented, Switch } from '../components/ui';
 
 type SectionId = 'general' | 'quality' | 'audio' | 'security' | 'devices' | 'account' | 'updates' | 'about';
@@ -734,34 +735,31 @@ function AccountSection() {
 }
 
 function UpdatesSection({ settings, update }: { settings: Settings; update: (p: Partial<Settings>) => void }) {
-  const [state, setState] = useState<{ checking: boolean; msg: string | null; install?: () => Promise<void> }>({ checking: false, msg: null });
+  const [checking, setChecking] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const pending = useApp((x) => x.update);
   const check = async () => {
-    setState({ checking: true, msg: null });
+    if (platform.kind === 'web') return setMsg(t.settings.desktopOnly);
+    setChecking(true);
+    setMsg(null);
     try {
-      const r = await platform.checkUpdate();
-      if (r.available) setState({ checking: false, msg: t.settings.updateAvailable(r.version ?? ''), install: r.install });
-      else setState({ checking: false, msg: platform.kind === 'web' ? t.settings.desktopOnly : t.settings.upToDate });
+      if (!(await checkForUpdate())) setMsg(t.settings.upToDate);
     } catch {
-      setState({ checking: false, msg: t.settings.updaterUnavailable });
+      setMsg(t.settings.updaterUnavailable);
     }
+    setChecking(false);
   };
   return (
     <Section id="updates" title={t.settings.sections.updates}>
-      <Row title={t.settings.autoUpdate}>
+      <Row title={t.settings.autoUpdate} hint={t.settings.autoUpdateHint}>
         <Switch checked={settings.autoUpdate} onChange={(autoUpdate) => update({ autoUpdate })} label={t.settings.autoUpdate} />
       </Row>
-      <Row title={t.settings.checkUpdates} hint={state.msg ?? undefined}>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {state.install && (
-            <button className="btn btn-primary btn-sm" onClick={() => void state.install!()}>
-              <Cpu /> {t.settings.installUpdate}
-            </button>
-          )}
-          <button className="btn btn-secondary btn-sm" onClick={() => void check()} disabled={state.checking}>
-            <RefreshCw className={state.checking ? 'spin' : ''} /> {t.settings.checkUpdates}
-          </button>
-        </div>
+      <Row title={t.settings.checkUpdates} hint={(pending ? null : msg) ?? undefined}>
+        <button className="btn btn-secondary btn-sm" onClick={() => void check()} disabled={checking || !!pending} data-testid="check-updates">
+          <RefreshCw className={checking ? 'spin' : ''} /> {t.settings.checkUpdates}
+        </button>
       </Row>
+      <UpdateBar />
     </Section>
   );
 }

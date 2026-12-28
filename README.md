@@ -102,6 +102,14 @@ Visual Studio Build Tools (C++) e o WebView2 (já incluso no Windows 11).
 
 A URL do servidor também pode ser alterada em **Configurações → Geral**.
 
+## Publicar uma versão
+
+Os aplicativos procuram versões novas em GitHub Releases a cada 30 minutos, baixam em segundo plano e
+oferecem "Atualizar agora". Para publicar: suba a versão em `desktop/package.json`,
+`desktop/src-tauri/tauri.conf.json` e `Cargo.toml` e envie a tag `vX.Y.Z`; o workflow `release.yml` gera,
+assina e publica. Precisa do segredo `TAURI_SIGNING_PRIVATE_KEY` no repositório (Settings → Secrets and
+variables → Actions). Sem essa chave não há como atualizar os PCs já instalados: guarde uma cópia.
+
 ## Testes
 
 ```bash
@@ -139,7 +147,6 @@ Veja [docs/TESTING.md](docs/TESTING.md), que também traz o roteiro de teste man
   DXGI/WGC e codificação por hardware.
 - OpenH264 compilado do código-fonte não tem a cobertura de patentes da Cisco. Veja SECURITY.md
   antes de distribuir comercialmente.
-- O atualizador automático está configurado, mas precisa da sua chave pública e do endpoint
-  em `desktop/src-tauri/tauri.conf.json`.
+- A atualização automática pede confirmação do Windows (UAC) a cada versão; dispensá-la exige o serviço Windows.
 - O servidor guarda presença e sessões em memória, então roda em uma instância só. Para
   escalar horizontalmente, é preciso Redis ou pub/sub.

@@ -1,0 +1,46 @@
+# Publica uma versão: suba o número em desktop/package.json, tauri.conf.json e Cargo.toml e envie
+# a tag vX.Y.Z. Precisa do segredo TAURI_SIGNING_PRIVATE_KEY no repositório.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    env:
+      BREAKDESK_SERVER: https://break-desk.duckdns.org
+      BREAKDESK_DUCKDNS_SUB: break-desk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir a tag
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./desktop/package.json').version")"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ferramentas
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis nasm unzip
+      - run: npm ci
+        working-directory: desktop
+      - run: npm ci
+        working-directory: server
+      - name: Gerar os instaladores
+        run: installer/windows/build.sh
+      - name: Assinar e publicar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::Sem o segredo TAURI_SIGNING_PRIVATE_KEY: nada foi publicado."; exit 0
+          fi
+          installer/windows/publicar.sh "$(git log -1 --format=%s)"

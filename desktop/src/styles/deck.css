@@ -296,3 +296,49 @@
     border-top: 1px solid var(--border);
   }
 }
+
+/* ---------- Atualização ---------- */
+.update-bar {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 32px 12px;
+  padding: 11px 14px 11px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-3);
+  animation: rise-in var(--dur-slow) var(--ease);
+}
+.update-bar > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--brand);
+}
+.update-bar > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  font-size: 13px;
+}
+.update-bar > div span {
+  color: var(--text-2);
+}
+.update-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: #db143c;
+  transform-origin: left;
+  transition: transform 300ms linear;
+}
+.settings .update-bar {
+  margin: 12px 0 0;
+}
+@media (max-width: 960px) {
+  .update-bar {
+    margin: 0 20px 12px;
+  }
+}

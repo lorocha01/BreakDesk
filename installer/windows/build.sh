@@ -55,8 +55,10 @@ echo "[3/4] WebView2 (instalado só se faltar)"
 cp "$CACHE/MicrosoftEdgeWebview2Setup.exe" "$STAGE/"
 
 echo "[4/4] makensis"
-(cd "$HERE" && makensis -V2 -DVERSION="$VERSION" breakdesk.nsi)
 mkdir -p "$ROOT/release"
-mv "$HERE/BreakDesk-Setup-$VERSION.exe" "$ROOT/release/"
+(cd "$HERE" && makensis -V2 -DVERSION="$VERSION" breakdesk.nsi) & p1=$!
+(cd "$HERE" && makensis -V2 -DVERSION="$VERSION" -DSERVER_DEFAULT breakdesk.nsi) & p2=$!
+wait $p1; wait $p2
+mv "$HERE/BreakDesk-Setup-$VERSION.exe" "$HERE/BreakDesk-Setup-SERVIDOR-$VERSION.exe" "$ROOT/release/"
 rm -rf "$STAGE"
-ls -la "$ROOT/release/BreakDesk-Setup-$VERSION.exe"
+ls -la "$ROOT/release/"BreakDesk-Setup*"$VERSION.exe"
