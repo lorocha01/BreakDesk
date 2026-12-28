@@ -10,6 +10,7 @@ pub mod host;
 pub mod identity;
 pub mod input;
 pub mod keymap;
+pub mod local_control;
 pub mod protocol;
 pub mod settings;
 #[cfg(windows)]

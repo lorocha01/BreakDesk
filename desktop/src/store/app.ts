@@ -7,6 +7,7 @@ import {
   type PeerInfo,
   type Permissions,
   type QualityPreset,
+  type RemoteControls,
   type Settings,
 } from '../net/protocol';
 import { uid } from '../lib/format';
@@ -124,6 +125,8 @@ export interface ViewerState {
   fps: number;
   stream: MediaStream | null;
   hostName: string | null;
+  /** null: o host não informou (versão antiga) ou a sessão ainda não começou. */
+  controls: RemoteControls | null;
 }
 
 export interface OutgoingState {
@@ -147,6 +150,8 @@ export interface HostState {
   chat: ChatMsg[];
   unread: number;
   transfers: Transfer[];
+  /** Atalho que destrava, quando quem acessa bloqueou o mouse e o teclado deste computador. */
+  blockedHotkey?: string | null;
 }
 
 export interface IncomingRequest {

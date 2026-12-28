@@ -35,10 +35,16 @@ export function Indicator() {
       <img src={logoUrl} width={22} height={22} alt="" data-tauri-drag-region />
       <span className={`live-dot${st?.state === 'reconnecting' ? ' warn' : ''}`} data-tauri-drag-region />
       <div className="indicator-text" data-tauri-drag-region>
-        <strong data-tauri-drag-region>{t.hosting.active}</strong>
+        <strong data-tauri-drag-region>{st?.blockedHotkey ? t.hosting.inputBlocked : t.hosting.active}</strong>
         <span data-tauri-drag-region>
-          {who}
-          {st?.startedAt ? ` · ${formatClock((now - st.startedAt) / 1000)}` : ''}
+          {st?.blockedHotkey ? (
+            t.hosting.inputBlockedHint(st.blockedHotkey)
+          ) : (
+            <>
+              {who}
+              {st?.startedAt ? ` · ${formatClock((now - st.startedAt) / 1000)}` : ''}
+            </>
+          )}
         </span>
       </div>
       <button className="icon-btn sm ind-btn" onClick={() => void emit('indicator://open-chat', {})} title={t.hosting.chat} aria-label={t.hosting.chat}>

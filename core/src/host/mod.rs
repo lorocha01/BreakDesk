@@ -42,9 +42,10 @@ use webrtc::track::track_local::TrackLocal;
 
 use crate::auth::{AccessKeys, AuthGuard, AuthOutcome, PasswordKind};
 use crate::input::{InputCmd, InputHandle};
+use crate::local_control::{BlockGuard, LocalControls};
 use crate::protocol::{
     now_ms, random_id, ControlIn, ControlOut, IceCandidate, IceServer, Permissions, QualityPreset,
-    SessionMode, SignalData,
+    SessionMode, SignalData, VolumeInfo,
 };
 use crate::settings::Store;
 use files::{FilesMsg, FilesState};
@@ -113,6 +114,8 @@ pub trait HostEvents: Send + Sync + 'static {
     fn on_transfer(&self, session_id: &str, ev: TransferEvent);
     /// `method`: `"temporary"`, `"permanent"` (password kinds) or `"click"` when `ok`.
     fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str, method: Option<&str>);
+    /// The viewer blocked (or something unblocked) the physical mouse and keyboard.
+    fn on_input_blocked(&self, _session_id: &str, _blocked: bool) {}
     /// The engine ended the session by itself (auth lockout, connection lost, …).
     fn on_ended(&self, session_id: &str, reason: &str);
 }
@@ -141,6 +144,15 @@ pub struct HostConfig {
     pub force_relay: bool,
     pub store: Option<Arc<Store>>,
     pub input: InputHandle,
+    pub controls: Arc<dyn LocalControls>,
+}
+
+/// Block of the physical mouse and keyboard in this session.
+#[derive(Default)]
+struct BlockState {
+    guard: Option<BlockGuard>,
+    /// The local user unblocked with the shortcut: the viewer cannot block again.
+    refused: bool,
 }
 
 struct PcState {
@@ -171,6 +183,7 @@ pub(crate) struct Inner {
     lost_since: Mutex<Option<Instant>>,
     ever_connected: AtomicBool,
     created: Instant,
+    block: tokio::sync::Mutex<BlockState>,
 }
 
 /// A running host session. Cheap to clone.
@@ -221,6 +234,7 @@ impl HostSession {
             lost_since: Mutex::new(None),
             ever_connected: AtomicBool::new(false),
             created: Instant::now(),
+            block: Default::default(),
         });
 
         // capture thread → sample writer
@@ -380,6 +394,7 @@ impl HostSession {
         *inner.permissions.lock() = p;
         if !p.input {
             inner.cfg.input.send(InputCmd::ReleaseAll);
+            inner.unblock_input("permission_removed").await;
         }
         if !p.files {
             inner.cancel_all_transfers().await;
@@ -387,6 +402,7 @@ impl HostSession {
         inner.audit("permissions_changed", json!(p));
         if inner.is_authorized() {
             inner.send_ctl(&ControlOut::Perm { permissions: p }).await;
+            inner.send_controls(None).await;
         }
     }
 
@@ -483,6 +499,7 @@ impl Inner {
         self.stream.active.store(false, Ordering::SeqCst);
         self.stream.running.store(false, Ordering::SeqCst);
         self.cfg.input.send(InputCmd::ReleaseAll);
+        self.unblock_input("session_ended").await;
         let _ = tokio::time::timeout(
             Duration::from_millis(500),
             self.send_ctl(&ControlOut::Bye {
@@ -531,6 +548,7 @@ impl Inner {
             }
             self.stream.active.store(false, Ordering::SeqCst);
         }
+        self.unblock_input("viewer_restarted").await;
         self.state(HostState::Connecting, None);
 
         let mut m = MediaEngine::default();
@@ -762,6 +780,7 @@ impl Inner {
             RTCIceConnectionState::Disconnected => {
                 self.lost_since.lock().get_or_insert_with(Instant::now);
                 self.state(HostState::Reconnecting, None);
+                self.unblock_input("connection_lost").await;
                 let me = self.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs(4)).await;
@@ -780,6 +799,7 @@ impl Inner {
             }
             RTCIceConnectionState::Failed => {
                 self.lost_since.lock().get_or_insert_with(Instant::now);
+                self.unblock_input("connection_lost").await;
                 self.restart_ice(false).await;
             }
             _ => {}
@@ -874,6 +894,7 @@ impl Inner {
             permissions,
         })
         .await;
+        self.send_controls(None).await;
         self.stream.keyframe.store(true, Ordering::Relaxed);
         self.stream.active.store(true, Ordering::SeqCst);
         self.state(HostState::Streaming, None);
@@ -917,6 +938,17 @@ impl Inner {
             }),
             ControlIn::Combo { codes } if perms.input => input.send(InputCmd::Combo(codes)),
             ControlIn::Text { text } if perms.input => input.send(InputCmd::Text(text)),
+            ControlIn::BlockInput { on: true } if perms.input => self.block_input().await,
+            ControlIn::BlockInput { on: false } => {
+                self.unblock_input("viewer").await;
+                self.send_controls(None).await;
+            }
+            ControlIn::Volume { level, muted } if perms.input => {
+                let c = self.cfg.controls.clone();
+                let r = tokio::task::spawn_blocking(move || c.set_volume(level, muted)).await;
+                let failed = !matches!(r, Ok(Ok(())));
+                self.send_controls(failed.then_some("failed")).await;
+            }
             ControlIn::Monitor { index } => {
                 self.stream.monitor.store(index, Ordering::Relaxed);
             }
@@ -942,6 +974,84 @@ impl Inner {
             }
             _ => {}
         }
+    }
+
+    /// Tells the viewer the current state of the host controls.
+    async fn send_controls(&self, reason: Option<&str>) {
+        let c = self.cfg.controls.clone();
+        let (supported, volume) =
+            tokio::task::spawn_blocking(move || (c.can_block_input(), c.volume()))
+                .await
+                .unwrap_or((false, None));
+        let (input_blocked, refused) = {
+            let b = self.block.lock().await;
+            (b.guard.is_some(), b.refused)
+        };
+        self.send_ctl(&ControlOut::Controls {
+            can_block_input: supported && !refused,
+            input_blocked,
+            volume: volume.map(|v| VolumeInfo {
+                level: v.level,
+                muted: v.muted,
+            }),
+            reason: reason.map(Into::into),
+        })
+        .await;
+    }
+
+    async fn block_input(self: &Arc<Self>) {
+        let mut failed = false;
+        {
+            let mut b = self.block.lock().await;
+            // Checked with the lock held: whoever ends the session, loses the connection or
+            // removes the permission does so first and only then waits for this lock.
+            let allowed = !self.is_closed()
+                && !b.refused
+                && self.permissions.lock().input
+                && self.lost_since.lock().is_none();
+            if allowed && b.guard.is_none() {
+                let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+                let c = self.cfg.controls.clone();
+                let r = tokio::task::spawn_blocking(move || {
+                    c.block_input(Box::new(move || {
+                        let _ = tx.send(());
+                    }))
+                })
+                .await;
+                match r {
+                    Ok(Ok(guard)) => {
+                        b.guard = Some(guard);
+                        self.audit("input_blocked", json!({}));
+                        self.events.on_input_blocked(&self.cfg.session_id, true);
+                        let me = self.clone();
+                        tokio::spawn(async move {
+                            // Err: unblocked some other way.
+                            if rx.await.is_ok() {
+                                me.block.lock().await.refused = true;
+                                me.unblock_input("local_user").await;
+                                me.send_controls(Some("local_release")).await;
+                            }
+                        });
+                    }
+                    Ok(Err(e)) => {
+                        tracing::warn!("input block failed: {e}");
+                        failed = true;
+                    }
+                    Err(_) => failed = true,
+                }
+            }
+        }
+        self.send_controls(failed.then_some("failed")).await;
+    }
+
+    /// Gives the mouse and keyboard back to the local user. No effect if they are not blocked.
+    async fn unblock_input(&self, reason: &str) {
+        let mut b = self.block.lock().await;
+        let Some(guard) = b.guard.take() else { return };
+        // Dropping the guard waits for the hook thread.
+        let _ = tokio::task::spawn_blocking(move || drop(guard)).await;
+        self.audit("input_unblocked", json!({ "reason": reason }));
+        self.events.on_input_blocked(&self.cfg.session_id, false);
     }
 
     async fn handle_auth(self: &Arc<Self>, password: String) {

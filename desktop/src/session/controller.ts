@@ -361,6 +361,7 @@ class Controller {
         fps: settings.fps,
         stream: null,
         hostName: null,
+        controls: null,
       },
     });
     rememberRecent({ deviceId: p.peer.deviceId, name: p.peer.name, os: p.peer.os });

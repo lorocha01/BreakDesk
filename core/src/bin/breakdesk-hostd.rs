@@ -23,6 +23,7 @@ use breakdesk_core::host::{
 };
 use breakdesk_core::identity::{self, Identity};
 use breakdesk_core::input::InputHandle;
+use breakdesk_core::local_control::SystemControls;
 use breakdesk_core::protocol::{
     IceCandidate, IceServer, Permissions, QualityPreset, SessionMode, SignalData,
 };
@@ -538,6 +539,7 @@ impl Agent {
                     force_relay: self.args.force_relay,
                     store: Some(self.store.clone()),
                     input: self.input.clone(),
+                    controls: Arc::new(SystemControls),
                 };
                 let events = Arc::new(WsEvents {
                     tx: tx.clone(),

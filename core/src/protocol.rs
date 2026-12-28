@@ -169,6 +169,17 @@ pub enum ControlIn {
     Viewport { w: u32, h: u32 },
     #[serde(rename = "keyframe")]
     Keyframe,
+    /// Blocks/unblocks the physical mouse and keyboard of the host.
+    #[serde(rename = "block_input")]
+    BlockInput { on: bool },
+    /// System volume of the host; absent fields stay as they are.
+    #[serde(rename = "volume")]
+    Volume {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        muted: Option<bool>,
+    },
     #[serde(rename = "ping")]
     Ping {
         id: serde_json::Value,
@@ -239,10 +250,29 @@ pub enum ControlOut {
     },
     #[serde(rename = "chat")]
     Chat { id: String, text: String, ts: i64 },
+    /// State of the host controls: after `hello` and whenever something changes.
+    #[serde(rename = "controls", rename_all = "camelCase")]
+    Controls {
+        can_block_input: bool,
+        input_blocked: bool,
+        /// `None`: no output device or not supported.
+        volume: Option<VolumeInfo>,
+        /// `"local_release"` (whoever is at the computer unblocked it; no more blocks in this
+        /// session) or `"failed"`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
     #[serde(rename = "perm")]
     Perm { permissions: Permissions },
     #[serde(rename = "bye")]
     Bye { reason: String },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VolumeInfo {
+    /// 0..=100
+    pub level: u8,
+    pub muted: bool,
 }
 
 pub fn now_ms() -> i64 {

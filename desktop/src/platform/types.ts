@@ -50,6 +50,7 @@ export type HostEventName =
   | 'host://chat'
   | 'host://transfer'
   | 'host://auth'
+  | 'host://input_blocked'
   | 'host://ended';
 
 export interface HostApi {

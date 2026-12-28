@@ -20,6 +20,7 @@ use breakdesk_core::host::{
 };
 use breakdesk_core::identity::{self, Identity};
 use breakdesk_core::input::InputHandle;
+use breakdesk_core::local_control::{SystemControls, RELEASE_HOTKEY};
 use breakdesk_core::protocol::{
     IceCandidate, IceServer, MonitorInfo, Permissions, SessionMode, SignalData,
 };
@@ -106,6 +107,12 @@ impl HostEvents for TauriEvents {
             let state = self.app.state::<AppState>();
             state.temp_used.lock().insert(session_id.to_string());
         }
+    }
+    fn on_input_blocked(&self, session_id: &str, blocked: bool) {
+        let _ = self.app.emit(
+            "host://input_blocked",
+            json!({"sessionId": session_id, "blocked": blocked, "hotkey": RELEASE_HOTKEY}),
+        );
     }
     fn on_ended(&self, session_id: &str, reason: &str) {
         let _ = self.app.emit(
@@ -565,6 +572,7 @@ async fn host_start(
         force_relay: settings.force_relay,
         store: Some(state.store.clone()),
         input: state.input.clone(),
+        controls: Arc::new(SystemControls),
     };
     let previous = state.sessions.lock().await.remove(&session_id);
     if let Some(p) = previous {

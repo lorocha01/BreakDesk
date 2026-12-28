@@ -115,8 +115,19 @@ export type ViewerControlMsg =
   | { t: 'quality'; preset: QualityPreset; fps: number }
   | { t: 'viewport'; w: number; h: number }
   | { t: 'keyframe' }
+  | { t: 'block_input'; on: boolean }
+  | { t: 'volume'; level?: number; muted?: boolean }
   | { t: 'ping'; id: number; ts: number }
   | { t: 'chat'; id: string; text: string; ts: number };
+
+/** Controles do computador remoto (hosts antigos não enviam). */
+export interface RemoteControls {
+  canBlockInput: boolean;
+  /** Mouse e teclado físicos do computador remoto bloqueados. */
+  inputBlocked: boolean;
+  /** null: sem dispositivo de saída ou sem suporte. */
+  volume: { level: number; muted: boolean } | null;
+}
 
 export type HostControlMsg =
   | { t: 'auth_required'; methods?: Array<'password' | 'click'> }
@@ -144,6 +155,7 @@ export type HostControlMsg =
     }
   | { t: 'pong'; id: number; ts: number }
   | { t: 'chat'; id: string; text: string; ts: number }
+  | ({ t: 'controls'; reason?: 'local_release' | 'failed' } & RemoteControls)
   | { t: 'perm'; permissions: Permissions }
   | { t: 'bye'; reason: string };
 

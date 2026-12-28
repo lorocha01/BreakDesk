@@ -15,9 +15,13 @@ import {
   Minimize,
   Monitor as MonitorIcon,
   MonitorOff,
+  MouseOff,
   Power,
   Radio,
   ShieldCheck,
+  Volume1,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
   Eye,
@@ -136,26 +140,31 @@ export function SessionView() {
 function ToolButton({
   icon,
   label,
+  title,
   onClick,
   active,
+  alert,
   badge,
   testId,
   disabled,
 }: {
   icon: ReactNode;
   label: string;
+  title?: string;
   onClick?: () => void;
   active?: boolean;
+  /** Destaca um estado que não pode passar despercebido (o texto fica sempre visível). */
+  alert?: boolean;
   badge?: number;
   testId?: string;
   disabled?: boolean;
 }) {
   return (
     <button
-      className={`tool-btn${active ? ' active' : ''}`}
+      className={`tool-btn${active ? ' active' : ''}${alert ? ' alert' : ''}`}
       onClick={onClick}
-      title={label}
-      aria-label={label}
+      title={title ?? label}
+      aria-label={title ?? label}
       aria-pressed={active}
       data-testid={testId}
       disabled={disabled}
@@ -220,6 +229,8 @@ function SessionBar({
         <MonitorsMenu viewer={viewer} disabled={!streaming} />
         <QualityMenu viewer={viewer} disabled={!streaming} />
         <KeysMenu viewer={viewer} disabled={!streaming || !viewer.permissions.input} />
+        <BlockButton viewer={viewer} disabled={!streaming || !viewer.permissions.input} />
+        <SoundMenu viewer={viewer} disabled={!streaming || !viewer.permissions.input} />
         <span className="sb-sep" />
         <ToolButton
           icon={<FolderOpen />}
@@ -404,6 +415,65 @@ function KeysMenu({ viewer: _viewer, disabled }: { viewer: ViewerState; disabled
           >
             <ClipboardPaste />
             <span>{t.session.pasteText}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BlockButton({ viewer, disabled }: { viewer: ViewerState; disabled: boolean }) {
+  const blocked = !!viewer.controls?.inputBlocked;
+  const available = blocked || !!viewer.controls?.canBlockInput;
+  return (
+    <ToolButton
+      icon={<MouseOff />}
+      label={blocked ? t.session.blocked : t.session.block}
+      title={!available ? t.session.blockUnavailable : blocked ? t.session.unblockHint : t.session.blockHint}
+      onClick={() => controller.viewer?.blockInput(!blocked)}
+      active={blocked}
+      alert={blocked}
+      disabled={disabled || !available}
+      testId="block-input-button"
+    />
+  );
+}
+
+function SoundMenu({ viewer, disabled }: { viewer: ViewerState; disabled: boolean }) {
+  const { open, setOpen, ref } = usePopover();
+  const vol = viewer.controls?.volume ?? null;
+  const silent = !!vol && (vol.muted || vol.level === 0);
+  const icon = silent ? <VolumeX /> : vol && vol.level < 50 ? <Volume1 /> : <Volume2 />;
+  return (
+    <div className="pop-anchor" ref={ref}>
+      <ToolButton
+        icon={icon}
+        label={t.session.sound}
+        title={vol ? t.session.soundTitle : t.session.soundUnavailable}
+        onClick={() => setOpen(!open)}
+        active={open}
+        disabled={disabled || !vol}
+        testId="sound-button"
+      />
+      {open && vol && !disabled && (
+        <div className="popover" style={{ left: 0, top: 46, width: 270 }}>
+          <div className="menu-label">{t.session.soundTitle}</div>
+          <div className="volume-row">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={vol.level}
+              onChange={(e) => controller.viewer?.setVolume({ level: Number(e.target.value), ...(vol.muted ? { muted: false } : {}) })}
+              aria-label={t.session.soundTitle}
+              data-testid="volume-slider"
+            />
+            <span className="tabular">{vol.muted ? '—' : `${vol.level}%`}</span>
+          </div>
+          <div className="menu-sep" />
+          <button className="menu-item" onClick={() => controller.viewer?.setVolume({ muted: !vol.muted })} data-testid="mute-button">
+            {vol.muted ? <Volume2 /> : <VolumeX />}
+            <span>{vol.muted ? t.session.unmute : t.session.mute}</span>
           </button>
         </div>
       )}

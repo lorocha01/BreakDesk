@@ -47,6 +47,11 @@ export function HostingCard() {
         <div className="hosting-title">
           <strong>{t.hosting.active}</strong>
           <span>{t.hosting.beingAccessed(host.peer.name || formatId(host.peer.deviceId))}</span>
+          {host.blockedHotkey && (
+            <span data-testid="host-input-blocked">
+              {t.hosting.inputBlocked}. {t.hosting.inputBlockedHint(host.blockedHotkey)}
+            </span>
+          )}
         </div>
         <span className="hosting-timer tabular">{formatClock((now - host.startedAt) / 1000)}</span>
         <button className="btn btn-danger" onClick={() => void controller.host.end('user')} data-testid="host-end">

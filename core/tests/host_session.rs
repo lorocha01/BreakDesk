@@ -5,7 +5,7 @@
 
 use bytes::Bytes;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -16,6 +16,9 @@ use breakdesk_core::host::{
     ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent,
 };
 use breakdesk_core::input::InputHandle;
+use breakdesk_core::local_control::{
+    BlockGuard, LocalControls, OnLocalRelease, SystemControls, Volume,
+};
 use breakdesk_core::protocol::{IceCandidate, Permissions, QualityPreset, SessionMode, SignalData};
 
 use webrtc::api::interceptor_registry::register_default_interceptors;
@@ -37,6 +40,7 @@ enum Ev {
     Chat(String),
     Transfer(TransferEvent),
     Auth(bool),
+    Blocked(bool),
     Ended(String),
 }
 
@@ -59,6 +63,9 @@ impl HostEvents for Sink {
     }
     fn on_auth(&self, _: &str, ok: bool, _: &str, _: Option<&str>) {
         let _ = self.0.send(Ev::Auth(ok));
+    }
+    fn on_input_blocked(&self, _: &str, blocked: bool) {
+        let _ = self.0.send(Ev::Blocked(blocked));
     }
     fn on_ended(&self, _: &str, r: &str) {
         let _ = self.0.send(Ev::Ended(r.into()));
@@ -255,6 +262,7 @@ async fn unattended_session_end_to_end() {
             force_relay: false,
             store: None,
             input: InputHandle::spawn(),
+            controls: Arc::new(SystemControls),
         },
         Arc::new(Sink(ev_tx)),
     );
@@ -434,6 +442,16 @@ fn password_session(
     allow_click: bool,
     ev_tx: mpsc::UnboundedSender<Ev>,
 ) -> HostSession {
+    password_session_with(id, access, allow_click, ev_tx, Arc::new(SystemControls))
+}
+
+fn password_session_with(
+    id: &str,
+    access: Arc<AccessKeys>,
+    allow_click: bool,
+    ev_tx: mpsc::UnboundedSender<Ev>,
+    controls: Arc<dyn LocalControls>,
+) -> HostSession {
     HostSession::start(
         HostConfig {
             session_id: id.into(),
@@ -454,6 +472,7 @@ fn password_session(
             force_relay: false,
             store: None,
             input: InputHandle::spawn(),
+            controls,
         },
         Arc::new(Sink(ev_tx)),
     )
@@ -536,4 +555,169 @@ async fn approval_refused_when_not_allowed() {
     assert!(session.approve(Permissions::default()).await.is_err());
     assert!(!session.is_authorized());
     session.stop("test").await;
+}
+
+/// Records what the session asks of the computer.
+#[derive(Default)]
+struct FakeControls {
+    blocked: Arc<Mutex<bool>>,
+    release: Mutex<Option<OnLocalRelease>>,
+    volume: Mutex<Option<Volume>>,
+}
+
+struct FakeGuard(Arc<Mutex<bool>>);
+impl Drop for FakeGuard {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() = false;
+    }
+}
+
+impl FakeControls {
+    fn is_blocked(&self) -> bool {
+        *self.blocked.lock().unwrap()
+    }
+    /// The local user pressed the shortcut.
+    fn press_shortcut(&self) {
+        self.release.lock().unwrap().take().unwrap()();
+    }
+}
+
+impl LocalControls for FakeControls {
+    fn can_block_input(&self) -> bool {
+        true
+    }
+    fn block_input(&self, on_local_release: OnLocalRelease) -> anyhow::Result<BlockGuard> {
+        *self.blocked.lock().unwrap() = true;
+        *self.release.lock().unwrap() = Some(on_local_release);
+        Ok(Box::new(FakeGuard(self.blocked.clone())))
+    }
+    fn volume(&self) -> Option<Volume> {
+        *self.volume.lock().unwrap()
+    }
+    fn set_volume(&self, level: Option<u8>, muted: Option<bool>) -> anyhow::Result<()> {
+        let mut v = self.volume.lock().unwrap();
+        let v = v.as_mut().ok_or_else(|| anyhow::anyhow!("sem áudio"))?;
+        v.level = level.unwrap_or(v.level);
+        v.muted = muted.unwrap_or(v.muted);
+        Ok(())
+    }
+}
+
+/// Block of the physical mouse/keyboard and volume: permission, local release and clean-up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_controls_session() {
+    let fake = Arc::new(FakeControls::default());
+    *fake.volume.lock().unwrap() = Some(Volume {
+        level: 80,
+        muted: false,
+    });
+    let access = Arc::new(AccessKeys::new(8));
+    let pw = access.temp().unwrap();
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = password_session_with("s-ctl", access, false, ev_tx, fake.clone());
+    let (_viewer, control, _files, mut dc_rx, _rtp) = connect_viewer(&session, &mut ev_rx).await;
+    let send = |v: Value| {
+        let control = control.clone();
+        async move { control.send_text(v.to_string()).await.unwrap() }
+    };
+    next_text(&mut dc_rx, "control", "auth_required").await;
+
+    // Nothing happens before authentication.
+    send(json!({"t":"block_input","on":true})).await;
+    send(json!({"t":"volume","level":0})).await;
+    send(json!({"t":"auth","password":pw})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["canBlockInput"], true);
+    assert_eq!(c["inputBlocked"], false);
+    assert_eq!(c["volume"], json!({"level":80,"muted":false}));
+    assert!(!fake.is_blocked());
+
+    // Volume: level and mute are independent.
+    send(json!({"t":"volume","level":25})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["volume"], json!({"level":25,"muted":false}));
+    send(json!({"t":"volume","muted":true})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["volume"], json!({"level":25,"muted":true}));
+
+    // Block and unblock from the viewer.
+    send(json!({"t":"block_input","on":true})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["inputBlocked"], true);
+    assert!(fake.is_blocked());
+    send(json!({"t":"block_input","on":false})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["inputBlocked"], false);
+    assert!(!fake.is_blocked());
+
+    // Removing the input permission unblocks, and without it nothing is accepted.
+    send(json!({"t":"block_input","on":true})).await;
+    next_text(&mut dc_rx, "control", "controls").await;
+    session
+        .set_permissions(Permissions {
+            input: false,
+            ..Default::default()
+        })
+        .await;
+    assert!(!fake.is_blocked());
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["inputBlocked"], false);
+    send(json!({"t":"block_input","on":true})).await;
+    send(json!({"t":"volume","level":99})).await;
+    send(json!({"t":"ping","id":1,"ts":1})).await;
+    next_text(&mut dc_rx, "control", "pong").await;
+    assert!(!fake.is_blocked());
+    assert_eq!(fake.volume().unwrap().level, 25);
+    session.set_permissions(Permissions::default()).await;
+    next_text(&mut dc_rx, "control", "controls").await;
+
+    // Whoever is at the computer has the last word: unblocks and cannot be blocked again.
+    send(json!({"t":"block_input","on":true})).await;
+    assert_eq!(
+        next_text(&mut dc_rx, "control", "controls").await["inputBlocked"],
+        true
+    );
+    fake.press_shortcut();
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["reason"], "local_release");
+    assert_eq!(c["inputBlocked"], false);
+    assert_eq!(c["canBlockInput"], false);
+    send(json!({"t":"block_input","on":true})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["inputBlocked"], false);
+    assert!(!fake.is_blocked());
+
+    let mut seen = vec![];
+    while let Ok(ev) = ev_rx.try_recv() {
+        if let Ev::Blocked(b) = ev {
+            seen.push(b);
+        }
+    }
+    assert_eq!(seen, [true, false, true, false, true, false]);
+    session.stop("test").await;
+}
+
+/// The end of the session gives mouse and keyboard back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn session_end_unblocks_input() {
+    let fake = Arc::new(FakeControls::default());
+    let access = Arc::new(AccessKeys::new(8));
+    let pw = access.temp().unwrap();
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = password_session_with("s-ctl-end", access, false, ev_tx, fake.clone());
+    let (_viewer, control, _files, mut dc_rx, _rtp) = connect_viewer(&session, &mut ev_rx).await;
+    next_text(&mut dc_rx, "control", "auth_required").await;
+    for m in [
+        json!({"t":"auth","password":pw}),
+        json!({"t":"block_input","on":true}),
+    ] {
+        control.send_text(m.to_string()).await.unwrap();
+    }
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["volume"], Value::Null, "no output device");
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["inputBlocked"], true);
+    assert!(fake.is_blocked());
+    session.stop("test").await;
+    assert!(!fake.is_blocked());
 }

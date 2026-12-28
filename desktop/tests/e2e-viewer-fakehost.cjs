@@ -105,6 +105,14 @@ async function fakeHost(page, server, opts) {
               permissions: { input: true, files: true, chat: true },
             }),
           );
+        const ctl = { canBlockInput: true, inputBlocked: false, volume: { level: 80, muted: false } };
+        const sendControls = (reason) => control.send(JSON.stringify({ t: 'controls', ...ctl, reason }));
+        // Atalho usado por quem está no computador remoto.
+        H.localRelease = () => {
+          ctl.inputBlocked = false;
+          ctl.canBlockInput = false;
+          sendControls('local_release');
+        };
         control.onmessage = (e) => {
           const m = JSON.parse(e.data);
           H.received.push(m);
@@ -115,6 +123,19 @@ async function fakeHost(page, server, opts) {
               control.send(JSON.stringify({ t: 'auth_result', ok: true, method: 'temporary' }));
               hello();
             } else control.send(JSON.stringify({ t: 'auth_result', ok: false, attemptsLeft: 4 }));
+          }
+          if (m.t === 'quality' && !H.controlsSent) {
+            H.controlsSent = true;
+            sendControls();
+          }
+          if (m.t === 'block_input') {
+            ctl.inputBlocked = m.on;
+            sendControls();
+          }
+          if (m.t === 'volume') {
+            if (m.level != null) ctl.volume.level = m.level;
+            if (m.muted != null) ctl.volume.muted = m.muted;
+            sendControls();
           }
           if (m.t === 'monitor') control.send(JSON.stringify({ t: 'monitor_changed', index: m.index, width: 1280, height: 1024 }));
         };
@@ -270,6 +291,33 @@ async function run() {
       await page.waitForTimeout(300);
       const rec3 = await hostPage.evaluate(() => window.__host.received);
       check(rec3.some((m) => m.t === 'monitor' && m.index === 1), 'monitor switch');
+
+      // volume do computador remoto
+      await page.click('[data-testid=sound-button]');
+      await page.fill('[data-testid=volume-slider]', '30');
+      await page.waitForTimeout(300);
+      await page.click('[data-testid=mute-button]');
+      await page.waitForTimeout(900);
+      const vols = (await hostPage.evaluate(() => window.__host.received)).filter((m) => m.t === 'volume');
+      check(vols.some((m) => m.level === 30) && vols.some((m) => m.muted === true), 'remote volume and mute');
+      await page.screenshot({ path: path.join(OUT, 'e2e-sound.png') });
+      await page.click('[data-testid=sound-button]');
+
+      // bloqueio do mouse e teclado remotos
+      const blockBtn = page.locator('[data-testid=block-input-button]');
+      await blockBtn.click();
+      await page.waitForSelector('[data-testid=block-input-button][aria-pressed=true]', { timeout: 3000 });
+      check(true, 'remote input blocked');
+      await page.screenshot({ path: path.join(OUT, 'e2e-blocked.png') });
+      await blockBtn.click();
+      await page.waitForSelector('[data-testid=block-input-button][aria-pressed=false]', { timeout: 3000 });
+      const blocks = (await hostPage.evaluate(() => window.__host.received)).filter((m) => m.t === 'block_input').map((m) => m.on);
+      check(blocks.join() === 'true,false', `block and unblock sent (${blocks})`);
+      await blockBtn.click();
+      await page.waitForSelector('[data-testid=block-input-button][aria-pressed=true]', { timeout: 3000 });
+      await hostPage.evaluate(() => window.__host.localRelease());
+      await page.waitForSelector('[data-testid=block-input-button][aria-pressed=false]:disabled', { timeout: 3000 });
+      check(true, 'local user release disables the block');
 
       // chat
       await page.click('[data-testid=chat-button]');

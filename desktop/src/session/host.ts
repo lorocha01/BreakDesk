@@ -32,6 +32,8 @@ export interface IndicatorState {
   startedAt: number;
   state: HostRunState;
   unread: number;
+  /** Atalho para destravar; null quando o mouse e o teclado estão livres. */
+  blockedHotkey: string | null;
 }
 
 export class HostController {
@@ -133,6 +135,12 @@ export class HostController {
         if (p.method === 'click') notify('info', t.notif.connected, t.hosting.beingAccessed(who));
         else notify('warning', t.notif.passwordAccess, t.hosting.beingAccessed(who));
       } else notify('warning', t.notif.authFailed, `ID ${p.viewerId}`);
+    });
+    await on('host://input_blocked', (p: { sessionId: string; blocked: boolean; hotkey: string }) => {
+      if (getApp().host?.sessionId !== p.sessionId) return;
+      patchHost({ blockedHotkey: p.blocked ? p.hotkey : null });
+      this.pushIndicator();
+      if (p.blocked) this.platform.notify(t.hosting.inputBlocked, t.hosting.inputBlockedHint(p.hotkey));
     });
     await on('host://ended', (p: { sessionId: string; reason: string }) => {
       if (getApp().host?.sessionId !== p.sessionId) return;
@@ -401,8 +409,8 @@ export class HostController {
   indicatorState(): IndicatorState {
     const h = getApp().host;
     return h
-      ? { active: true, peerName: h.peer.name, peerId: h.peer.deviceId, startedAt: h.startedAt, state: h.state, unread: h.unread }
-      : { active: false, peerName: '', peerId: '', startedAt: 0, state: 'closed', unread: 0 };
+      ? { active: true, peerName: h.peer.name, peerId: h.peer.deviceId, startedAt: h.startedAt, state: h.state, unread: h.unread, blockedHotkey: h.blockedHotkey ?? null }
+      : { active: false, peerName: '', peerId: '', startedAt: 0, state: 'closed', unread: 0, blockedHotkey: null };
   }
 
   pushIndicator(): void {

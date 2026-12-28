@@ -10,7 +10,8 @@ import {
   type ViewerControlMsg,
 } from '../net/protocol';
 import type { Platform } from '../platform/types';
-import { emptyStats, getApp, patchViewer, upsertTransfer, type Stats } from '../store/app';
+import { t } from '../i18n';
+import { emptyStats, getApp, notify, patchViewer, upsertTransfer, type Stats } from '../store/app';
 import { uid } from '../lib/format';
 import { ViewerFiles } from './files';
 
@@ -317,6 +318,17 @@ export class ViewerSession {
           unread: v.unread + 1,
         }));
         break;
+      case 'controls': {
+        const { canBlockInput, inputBlocked, volume, reason } = msg;
+        // Enquanto o usuário mexe no volume, a resposta (atrasada) do host não puxa o controle de volta.
+        const adjusting = Date.now() - this.volumeTouched < 600;
+        patchViewer((v) => ({
+          controls: { canBlockInput, inputBlocked, volume: adjusting && volume ? (v.controls?.volume ?? volume) : volume },
+        }));
+        if (reason === 'local_release') notify('warning', t.session.blockReleased, t.session.blockReleasedHint);
+        else if (reason === 'failed') notify('error', t.session.controlFailed);
+        break;
+      }
       case 'perm':
         patchViewer({ permissions: msg.permissions });
         break;
@@ -349,6 +361,32 @@ export class ViewerSession {
   setQuality(preset: QualityPreset, fps: number): void {
     patchViewer({ quality: preset, fps });
     this.sendControl({ t: 'quality', preset, fps });
+  }
+
+  /** Bloqueia ou libera o mouse e o teclado físicos do computador remoto. */
+  blockInput(on: boolean): void {
+    this.sendInput({ t: 'block_input', on });
+  }
+
+  private volumeTouched = 0;
+  private volumePending: { level?: number; muted?: boolean } | null = null;
+
+  /** Volume do computador remoto. Agrupa os envios enquanto o controle é arrastado. */
+  setVolume(change: { level?: number; muted?: boolean }): void {
+    this.volumeTouched = Date.now();
+    patchViewer((v) =>
+      v.controls?.volume ? { controls: { ...v.controls, volume: { ...v.controls.volume, ...change } } } : {},
+    );
+    if (this.volumePending) {
+      Object.assign(this.volumePending, change);
+      return;
+    }
+    this.volumePending = { ...change };
+    setTimeout(() => {
+      const p = this.volumePending;
+      this.volumePending = null;
+      if (p && !this.closed) this.sendInput({ t: 'volume', ...p });
+    }, 80);
   }
 
   selectMonitor(index: number): void {

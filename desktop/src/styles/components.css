@@ -660,6 +660,24 @@ select.input {
   background: var(--border);
 }
 
+.volume-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.volume-row input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--brand);
+}
+.volume-row span {
+  width: 38px;
+  text-align: right;
+}
+
 /* ---------- Empty / skeleton ---------- */
 .empty {
   display: grid;

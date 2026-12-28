@@ -132,6 +132,11 @@
 .tool-btn:disabled {
   opacity: 0.4;
 }
+.tool-btn.alert,
+.tool-btn.alert:hover:not(:disabled) {
+  background: var(--danger);
+  color: #fff;
+}
 .tool-btn .dot-badge {
   top: 2px;
   right: 2px;
@@ -559,7 +564,7 @@
 }
 
 @media (max-width: 1440px) {
-  .tool-label {
+  .tool-btn:not(.alert) .tool-label {
     display: none;
   }
   .tool-btn {

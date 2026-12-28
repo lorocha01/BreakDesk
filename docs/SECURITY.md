@@ -54,6 +54,12 @@
 - **Sempre usar relay** (`forceRelay` no app, `--force-relay` no agente): o computador nunca expõe
   candidatos diretos (IP local ou público) ao outro lado; todo o tráfego passa pelo TURN, ainda
   cifrado de ponta a ponta.
+- Bloqueio do mouse e do teclado físicos (Windows): exige a permissão de controle e só descarta
+  eventos físicos. Quem está no computador vê o aviso na janela indicadora e sempre pode destravar com
+  **Ctrl+Alt+L**; depois disso, quem acessa não consegue bloquear de novo naquela sessão. O bloqueio
+  também cai ao encerrar a sessão, perder a conexão, retirar a permissão ou fechar o aplicativo, e o
+  Ctrl+Alt+Del nunca é bloqueado. Cada bloqueio e desbloqueio vai para a auditoria local. Limite: o
+  Windows não aplica o bloqueio enquanto a janela ativa é de um programa executado como administrador.
 - Métricas de qualidade só são aceitas do viewer da própria sessão ativa e com intervalo mínimo
   (4 s); valores fora de faixa são recusados pela validação do servidor.
 
