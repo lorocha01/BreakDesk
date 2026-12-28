@@ -1,10 +1,13 @@
-# Publica uma versão: suba o número em desktop/package.json, tauri.conf.json e Cargo.toml e envie
-# a tag vX.Y.Z. Precisa do segredo TAURI_SIGNING_PRIVATE_KEY no repositório.
+# Publica uma versão: suba o número em desktop/package.json, tauri.conf.json e Cargo.toml e crie a
+# tag vX.Y.Z (no site: Releases → Draft a new release → Choose a tag). Precisa do segredo
+# TAURI_SIGNING_PRIVATE_KEY no repositório. Mudanças no empacotamento só geram, sem publicar.
 name: release
 
 on:
   push:
     tags: ["v*"]
+    branches: ["**"]
+    paths: ["installer/**", ".github/workflows/release.yml"]
 
 permissions:
   contents: write
@@ -18,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Conferir a tag
+        if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./desktop/package.json').version")"
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -34,13 +38,20 @@ jobs:
         working-directory: server
       - name: Gerar os instaladores
         run: installer/windows/build.sh
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: instaladores
+          path: release/*.exe
+          retention-days: 7
       - name: Assinar e publicar
+        if: github.ref_type == 'tag'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::warning::Sem o segredo TAURI_SIGNING_PRIVATE_KEY: nada foi publicado."; exit 0
+            echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions)."; exit 1
           fi
           installer/windows/publicar.sh "$(git log -1 --format=%s)"

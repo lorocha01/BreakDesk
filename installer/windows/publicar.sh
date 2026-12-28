@@ -14,7 +14,9 @@ APP="BreakDesk-Setup-$VERSION.exe"; SERVER="BreakDesk-Setup-SERVIDOR-$VERSION.ex
 : "${TAURI_SIGNING_PRIVATE_KEY:?defina TAURI_SIGNING_PRIVATE_KEY}"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 
-if gh api "repos/$REPO/releases/tags/$TAG" --jq .id >/dev/null 2>&1; then
+# A versão pode ter sido criada pelo site do GitHub, ainda sem os arquivos.
+ID="$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id 2>/dev/null)" || ID=""
+if [ -n "$ID" ] && gh api "repos/$REPO/releases/$ID/assets" --jq '.[].name' | grep -qx latest.json; then
   echo "A versão $TAG já foi publicada."; exit 0
 fi
 cd "$ROOT/release"
@@ -24,8 +26,8 @@ VERSION="$VERSION" NOTES="$NOTES" APP="$APP" REPO="$REPO" node -e '
   const p = { signature: fs.readFileSync(APP + ".sig", "utf8").trim(), url: `https://github.com/${REPO}/releases/download/v${VERSION}/${APP}` };
   fs.writeFileSync("latest.json", JSON.stringify({ version: VERSION, notes: NOTES, pub_date: new Date().toISOString(), platforms: { "windows-x86_64": p } }, null, 2));'
 
-# Rascunho primeiro: só vira "latest" com todos os arquivos no lugar.
-ID="$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f target_commitish="$(git -C "$ROOT" rev-parse HEAD)" -f name="BreakDesk $VERSION" -f body="$NOTES" -F draft=true --jq .id)"
+# Rascunho primeiro: só vira "latest" com todos os arquivos no lugar (latest.json por último).
+[ -n "$ID" ] || ID="$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f target_commitish="$(git -C "$ROOT" rev-parse HEAD)" -f name="BreakDesk $VERSION" -f body="$NOTES" -F draft=true --jq .id)"
 for f in "$APP" "$SERVER" latest.json; do
   type=application/octet-stream; [ "$f" = latest.json ] && type=application/json
   gh api -X POST "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=$f" -H "Content-Type: $type" --input "$f" --jq '"  enviado: \(.name) (\(.size) bytes)"'
