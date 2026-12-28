@@ -5,6 +5,7 @@ import { Shell } from './screens/Shell';
 import { SessionView } from './screens/SessionView';
 import { IncomingModal, OutgoingModal, SecurityAlertModal } from './screens/Modals';
 import { Toasts } from './components/Toasts';
+import { BrandMark } from './components/ui';
 
 export function App() {
   const hasViewer = useApp((s) => !!s.viewer);
@@ -20,7 +21,7 @@ export function App() {
   if (!booted) {
     return (
       <div className="splash">
-        <div className="splash-logo" />
+        <BrandMark size={72} className="splash-logo" />
       </div>
     );
   }

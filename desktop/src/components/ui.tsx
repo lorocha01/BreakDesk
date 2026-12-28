@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Monitor, Laptop, Globe } from 'lucide-react';
-import logoUrl from '../assets/logo.svg';
+import logoUrl from '../assets/breakup-logo.png';
 import { t } from '../i18n';
 
-export function Logo({ size = 32, wordmark = true }: { size?: number; wordmark?: boolean }) {
+/** Logo da Breakup sobre a placa clara (as barras pretas somem em fundo escuro). */
+export function BrandMark({ size, wide, className = '' }: { size: number; wide?: boolean; className?: string }) {
+  return (
+    <span className={`brand-plate ${className}`} style={{ width: wide ? size * 1.36 : size, height: size, borderRadius: size * 0.24 }}>
+      <img src={logoUrl} alt="Breakup" draggable={false} />
+    </span>
+  );
+}
+
+export function Logo({ size = 46 }: { size?: number }) {
   return (
     <span className="logo">
-      <img src={logoUrl} width={size} height={size} alt="" draggable={false} />
-      {wordmark && (
+      <BrandMark size={size} wide />
+      <span className="logo-text">
         <span className="logo-word" aria-label={t.app.name}>
           Break<span className="logo-word-accent">Desk</span>
         </span>
-      )}
+        <span className="logo-by">{t.app.by}</span>
+      </span>
     </span>
   );
 }
@@ -161,8 +171,8 @@ export function QualityBars({ level, title }: { level: number; title?: string })
 }
 
 const AVATAR_GRADS = [
-  ['#3b8bff', '#1e6bff'],
-  ['#0b3aa8', '#0a2a78'],
+  ['#eb2d53', '#b80f31'],
+  ['#4a4a4a', '#262626'],
   ['#f2994a', '#eb5757'],
   ['#2f80ed', '#56ccf2'],
   ['#9b51e0', '#bb6bd9'],

@@ -38,7 +38,7 @@ export function Shell() {
     <div className="shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <Logo size={34} />
+          <Logo />
         </div>
         <nav className="nav" aria-label="Principal">
           {NAV.map((n) => (

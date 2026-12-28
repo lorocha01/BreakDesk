@@ -85,7 +85,7 @@ export function IncomingModal() {
         <button className="btn btn-secondary" onClick={() => controller.host.reject(req.sessionId)} data-testid="incoming-reject">
           {t.incoming.reject}
         </button>
-        <button className="btn btn-gradient" onClick={() => controller.host.accept(req.sessionId, perms)} data-testid="incoming-accept">
+        <button className="btn btn-success" onClick={() => controller.host.accept(req.sessionId, perms)} data-testid="incoming-accept">
           {t.incoming.accept}
           {req.mode === 'attended' && <span className="btn-meta tabular">{left}s</span>}
         </button>

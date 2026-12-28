@@ -26,8 +26,7 @@ import { forgetPeer } from '../session/trust';
 import { notify, setApp, toast, useApp } from '../store/app';
 import type { AccessSettings, ApprovalMode, PasswordUse, Permissions, QualityPreset, Settings } from '../net/protocol';
 import type { AccountDevice, UserInfo } from '../net/api';
-import { Avatar, Field, Segmented, Switch } from '../components/ui';
-import logoUrl from '../assets/logo.svg';
+import { Avatar, BrandMark, Field, Segmented, Switch } from '../components/ui';
 
 type SectionId = 'general' | 'quality' | 'audio' | 'security' | 'devices' | 'account' | 'updates' | 'about';
 
@@ -139,7 +138,7 @@ export function SettingsScreen() {
         <UpdatesSection settings={settings} update={update} />
         <Section id="about" title={t.settings.sections.about}>
           <div className="about">
-            <img src={logoUrl} width={56} height={56} alt="" />
+            <BrandMark size={64} />
             <div>
               <div className="about-name">{t.app.name}</div>
               <div className="subtle">{t.app.tagline}</div>

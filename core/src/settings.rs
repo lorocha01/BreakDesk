@@ -98,7 +98,7 @@ impl Default for Settings {
         Self {
             server_url: "http://localhost:8080".into(),
             device_name: String::new(),
-            theme: "system".into(),
+            theme: "dark".into(),
             launch_on_startup: false,
             quality: QualityPreset::Auto,
             fps: 30,
@@ -120,7 +120,7 @@ impl Settings {
             self.fps = self.fps.clamp(5, 60);
         }
         if !["system", "light", "dark"].contains(&self.theme.as_str()) {
-            self.theme = "system".into();
+            self.theme = "dark".into();
         }
         self.access.temp_length = self
             .access

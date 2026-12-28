@@ -4,14 +4,31 @@
   align-items: center;
   gap: 10px;
 }
-.logo img {
-  border-radius: 10px;
-  box-shadow: 0 6px 16px -6px rgba(76, 85, 240, 0.55);
+/* As barras da logo são pretas: ela fica sempre sobre uma placa clara, nos dois temas. */
+.brand-plate {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(13, 13, 13, 0.08), 0 6px 18px -8px rgba(219, 20, 60, 0.55);
+}
+.brand-plate img {
+  display: block;
+  width: 84%;
+}
+.logo-text {
+  display: grid;
+  line-height: 1.15;
 }
 .logo-word {
-  font-size: 19px;
-  font-weight: 720;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
   letter-spacing: -0.03em;
+}
+.logo-by {
+  font-size: 11px;
+  color: var(--text-3);
 }
 .logo-word-accent {
   color: var(--brand);
@@ -24,12 +41,11 @@
   background: var(--bg);
 }
 .splash-logo {
-  width: 56px;
-  height: 56px;
+  width: 72px;
+  height: 72px;
   border-radius: 17px;
-  background: var(--brand-grad);
   animation: pop-in 600ms var(--ease) both, pulse-ring 1.8s 600ms infinite;
-  color: rgba(22, 89, 240, 0.4);
+  color: rgba(219, 20, 60, 0.4);
 }
 
 /* ---------- Shell ---------- */
@@ -147,6 +163,7 @@
   animation: rise-in var(--dur-slow) var(--ease);
 }
 .topbar-title h1 {
+  font-family: var(--font-display);
   font-size: 23px;
   font-weight: 720;
   letter-spacing: -0.025em;
@@ -224,8 +241,8 @@
   width: 300px;
   height: 300px;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 70%, rgba(11, 58, 168, 0.2), transparent 60%),
-    radial-gradient(circle at 70% 30%, rgba(30, 107, 255, 0.24), transparent 62%);
+  background: radial-gradient(circle at 30% 70%, rgba(244, 89, 37, 0.14), transparent 60%),
+    radial-gradient(circle at 70% 30%, rgba(219, 20, 60, 0.24), transparent 62%);
   filter: blur(4px);
   pointer-events: none;
 }
@@ -263,7 +280,8 @@
   font-weight: 760;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  background: linear-gradient(120deg, var(--text) 30%, color-mix(in srgb, var(--brand) 70%, var(--text)));
+  font-family: var(--font-display);
+  background: var(--brand-grad-text);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -752,7 +770,7 @@
   border-radius: 20px;
   background: var(--brand-grad);
   color: #fff;
-  box-shadow: 0 14px 30px -12px rgba(76, 85, 240, 0.7);
+  box-shadow: 0 14px 30px -12px rgba(219, 20, 60, 0.6);
 }
 .outgoing-icon svg {
   width: 28px;
@@ -1131,10 +1149,6 @@
   gap: 14px;
   padding: 8px 0 14px;
 }
-.about img {
-  border-radius: 16px;
-  box-shadow: 0 10px 24px -10px rgba(76, 85, 240, 0.6);
-}
 .about-name {
   font-size: 20px;
   font-weight: 720;
@@ -1432,7 +1446,7 @@
   background: var(--surface-3);
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
-:root[data-theme='dark'] .tool-btn.active {
+:root[data-theme='dark'] .tool-btn.active:not(.alert) {
   background: var(--surface-3);
 }
 

@@ -13,7 +13,7 @@ function log(...a) {
 }
 
 async function fakeHost(page, server, opts) {
-  await page.goto(`${APP}/favicon.svg`);
+  await page.goto(`${APP}/favicon.png`);
   return page.evaluate(
     async ({ server, opts }) => {
       const { newKeypair, signEd25519, verifyEd25519 } = await import('/src/platform/crypto.ts');

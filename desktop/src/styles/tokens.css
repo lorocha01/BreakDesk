@@ -1,5 +1,7 @@
+/* Identidade da Breakup Tecnologia (breakup.com.br): preto, carmim #DB143C e Space Grotesk. */
 :root {
   --font: 'Inter Variable', 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Space Grotesk Variable', 'Space Grotesk', var(--font);
   --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', ui-monospace, monospace;
 
   --radius-xs: 6px;
@@ -16,8 +18,10 @@
 
   --sidebar-w: 236px;
 
-  --brand-grad: linear-gradient(135deg, #3b8bff 0%, #1e6bff 48%, #0b3aa8 100%);
-  --brand-grad-soft: linear-gradient(135deg, rgba(30, 107, 255, 0.14), rgba(90, 176, 255, 0.1));
+  --brand-grad: linear-gradient(135deg, #e8204a 0%, #db143c 50%, #b80f31 100%);
+  /* Degradê de destaque do site: só em títulos e números grandes. */
+  --brand-grad-text: linear-gradient(135deg, #eb2d53, #f45925, #db143c);
+  --brand-grad-soft: linear-gradient(135deg, rgba(219, 20, 60, 0.15), rgba(244, 89, 37, 0.09));
 
   --red: #e5484d;
   --green: #1fa971;
@@ -26,73 +30,71 @@
 
 :root,
 :root[data-theme='light'] {
-  --bg: #f3f5f9;
-  --bg-tint: radial-gradient(1200px 600px at 100% -10%, rgba(30, 107, 255, 0.07), transparent 60%),
-    radial-gradient(900px 500px at -10% 110%, rgba(11, 58, 168, 0.05), transparent 60%);
+  --bg: #f5f5f6;
+  --bg-tint: radial-gradient(1000px 460px at 50% -16%, rgba(219, 20, 60, 0.09), transparent 65%);
   --surface: #ffffff;
-  --surface-2: #f7f9fc;
-  --surface-3: #edf1f7;
-  --surface-hover: #f0f4fa;
+  --surface-2: #fafafa;
+  --surface-3: #efeff0;
+  --surface-hover: #f3f3f4;
   --sidebar: rgba(255, 255, 255, 0.72);
-  --border: #e2e7f0;
-  --border-strong: #d0d8e6;
-  --text: #0a1226;
-  --text-2: #46506a;
-  --text-3: #7f89a3;
-  --brand: #1659f0;
-  --brand-hover: #0f4bd6;
-  --brand-2: #0b7ad8;
-  --brand-soft: rgba(22, 89, 240, 0.09);
-  --brand-ring: rgba(22, 89, 240, 0.35);
+  --border: #e5e5e7;
+  --border-strong: #d2d2d6;
+  --text: #0d0d0d;
+  --text-2: #4b4b50;
+  --text-3: #77777e;
+  --brand: #db143c;
+  --brand-hover: #b80f31;
+  --brand-2: #d1481a;
+  --brand-soft: rgba(219, 20, 60, 0.08);
+  --brand-ring: rgba(219, 20, 60, 0.32);
   --success: #17a067;
   --success-soft: rgba(23, 160, 103, 0.1);
   --warning: #c98100;
   --warning-soft: rgba(229, 154, 19, 0.12);
-  --danger: #dc3b41;
-  --danger-hover: #c73036;
-  --danger-soft: rgba(220, 59, 65, 0.09);
-  --shadow-xs: 0 1px 2px rgba(16, 20, 45, 0.05);
-  --shadow-sm: 0 1px 2px rgba(16, 20, 45, 0.04), 0 2px 8px rgba(16, 20, 45, 0.04);
-  --shadow-md: 0 2px 4px rgba(16, 20, 45, 0.04), 0 10px 30px rgba(16, 20, 45, 0.07);
-  --shadow-lg: 0 8px 20px rgba(16, 20, 45, 0.08), 0 30px 70px rgba(16, 20, 45, 0.16);
-  --overlay: rgba(6, 12, 28, 0.42);
-  --stage: #050a14;
-  --skeleton: linear-gradient(90deg, #eceef4 0%, #f6f7fa 50%, #eceef4 100%);
+  --danger: #c2320c;
+  --danger-hover: #a32a0a;
+  --danger-soft: rgba(194, 50, 12, 0.08);
+  --shadow-xs: 0 1px 2px rgba(13, 13, 13, 0.05);
+  --shadow-sm: 0 1px 2px rgba(13, 13, 13, 0.04), 0 2px 8px rgba(13, 13, 13, 0.04);
+  --shadow-md: 0 2px 4px rgba(13, 13, 13, 0.04), 0 10px 30px rgba(13, 13, 13, 0.07);
+  --shadow-lg: 0 8px 20px rgba(13, 13, 13, 0.08), 0 30px 70px rgba(13, 13, 13, 0.16);
+  --overlay: rgba(5, 5, 5, 0.45);
+  --stage: #050505;
+  --skeleton: linear-gradient(90deg, #ececed 0%, #f6f6f7 50%, #ececed 100%);
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --bg: #05080f;
-  --bg-tint: radial-gradient(1100px 600px at 100% -10%, rgba(30, 107, 255, 0.14), transparent 60%),
-    radial-gradient(900px 500px at -10% 110%, rgba(11, 58, 168, 0.12), transparent 60%);
-  --surface: #0b1221;
-  --surface-2: #0e1628;
-  --surface-3: #132037;
-  --surface-hover: #111c31;
-  --sidebar: rgba(8, 14, 27, 0.8);
-  --border: rgba(140, 175, 255, 0.09);
-  --border-strong: rgba(140, 175, 255, 0.16);
-  --text: #eaf0fc;
-  --text-2: #a3b0c9;
-  --text-3: #6a7792;
-  --brand: #3d86ff;
-  --brand-hover: #5a99ff;
-  --brand-2: #5ab0ff;
-  --brand-soft: rgba(61, 134, 255, 0.15);
-  --brand-ring: rgba(61, 134, 255, 0.48);
+  --bg: #050505;
+  --bg-tint: radial-gradient(1000px 460px at 50% -16%, rgba(219, 20, 60, 0.26), transparent 65%);
+  --surface: #121212;
+  --surface-2: #171717;
+  --surface-3: #212121;
+  --surface-hover: #1c1c1c;
+  --sidebar: rgba(10, 10, 10, 0.82);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f2f2f2;
+  --text-2: #b3b3b3;
+  --text-3: #868686;
+  --brand: #f0385c;
+  --brand-hover: #ff4d6a;
+  --brand-2: #f7764a;
+  --brand-soft: rgba(219, 20, 60, 0.17);
+  --brand-ring: rgba(219, 20, 60, 0.5);
   --success: #35c486;
   --success-soft: rgba(53, 196, 134, 0.13);
   --warning: #f0ac2e;
   --warning-soft: rgba(240, 172, 46, 0.13);
-  --danger: #f05a5f;
-  --danger-hover: #ff6a6f;
-  --danger-soft: rgba(240, 90, 95, 0.13);
+  --danger: #ff7a52;
+  --danger-hover: #ff8f6c;
+  --danger-soft: rgba(255, 122, 82, 0.13);
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.18);
   --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.4), 0 30px 80px rgba(0, 0, 0, 0.5);
-  --overlay: rgba(2, 5, 12, 0.62);
-  --stage: #03060c;
-  --skeleton: linear-gradient(90deg, #111a2c 0%, #18243b 50%, #111a2c 100%);
+  --overlay: rgba(0, 0, 0, 0.68);
+  --stage: #030303;
+  --skeleton: linear-gradient(90deg, #171717 0%, #222222 50%, #171717 100%);
   color-scheme: dark;
 }

@@ -3,6 +3,7 @@
 export const t = {
   app: {
     name: 'BreakDesk',
+    by: 'Breakup Tecnologia',
     tagline: 'Suporte remoto seguro',
   },
   nav: {

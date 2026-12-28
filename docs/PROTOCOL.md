@@ -235,7 +235,7 @@ Eventos (`listen`):
 {
   "serverUrl": "http://localhost:8080",
   "deviceName": "",
-  "theme": "system",
+  "theme": "dark",
   "launchOnStartup": false,
   "forceRelay": false,
   "quality": "auto", "fps": 30,

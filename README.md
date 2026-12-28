@@ -6,7 +6,7 @@ veja e controle a tela pela internet.
 O tráfego é cifrado de ponta a ponta, com conexão direta (P2P) quando a rede permite e
 relay TURN quando não permite.
 
-![Tela inicial](docs/screenshots/home-light.png)
+![Tela inicial](docs/screenshots/home-dark.png)
 
 ## Funcionalidades
 

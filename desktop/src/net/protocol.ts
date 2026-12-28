@@ -284,7 +284,7 @@ export function defaultSettings(): Settings {
   return {
     serverUrl: DEFAULT_SERVER_URL,
     deviceName: '',
-    theme: 'system',
+    theme: 'dark',
     launchOnStartup: false,
     forceRelay: false,
     quality: 'auto',

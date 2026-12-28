@@ -4,9 +4,8 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { t } from '../i18n';
 import { formatClock, formatId } from '../lib/format';
-import { useNow } from '../components/ui';
+import { BrandMark, useNow } from '../components/ui';
 import type { IndicatorState } from '../session/host';
-import logoUrl from '../assets/logo.svg';
 
 /** Compact always-on-top bar shown on the host while a session is active. */
 export function Indicator() {
@@ -15,6 +14,7 @@ export function Indicator() {
 
   useEffect(() => {
     document.documentElement.classList.add('indicator-root');
+    document.documentElement.dataset.theme = 'dark';
     let un: (() => void) | undefined;
     void listen<IndicatorState>('indicator://state', (e) => setSt(e.payload)).then((u) => {
       un = u;
@@ -32,7 +32,7 @@ export function Indicator() {
   const who = st?.peerName || (st?.peerId ? formatId(st.peerId) : '…');
   return (
     <div className="indicator" data-tauri-drag-region>
-      <img src={logoUrl} width={22} height={22} alt="" data-tauri-drag-region />
+      <BrandMark size={34} />
       <span className={`live-dot${st?.state === 'reconnecting' ? ' warn' : ''}`} data-tauri-drag-region />
       <div className="indicator-text" data-tauri-drag-region>
         <strong data-tauri-drag-region>{st?.blockedHotkey ? t.hosting.inputBlocked : t.hosting.active}</strong>

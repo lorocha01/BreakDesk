@@ -46,24 +46,24 @@
 
 .btn-primary {
   color: #fff;
-  background: var(--brand);
+  background: #db143c;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 6px 16px -6px var(--brand-ring);
 }
 .btn-primary:hover:not(:disabled) {
-  background: var(--brand-hover);
+  background: #b80f31;
 }
 .btn-gradient {
   color: #fff;
   background: var(--brand-grad);
   background-size: 140% 140%;
   background-position: 0% 50%;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 10px 24px -10px rgba(76, 85, 240, 0.7);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 10px 24px -10px rgba(219, 20, 60, 0.55);
   transition: background-position var(--dur-slow) var(--ease), box-shadow var(--dur) var(--ease),
     transform var(--dur-fast) var(--ease), opacity var(--dur-fast);
 }
 .btn-gradient:hover:not(:disabled) {
   background-position: 100% 50%;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 14px 30px -10px rgba(76, 85, 240, 0.8);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 14px 30px -10px rgba(219, 20, 60, 0.7);
 }
 .btn-secondary {
   background: var(--surface);
@@ -81,20 +81,30 @@
   background: var(--surface-3);
   color: var(--text);
 }
+/* A marca é vermelha: ação principal é cheia, ação que encerra ou apaga é contornada. */
 .btn-danger {
-  color: #fff;
-  background: var(--danger);
-  box-shadow: 0 8px 20px -10px var(--danger);
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
 }
 .btn-danger:hover:not(:disabled) {
-  background: var(--danger-hover);
+  color: #fff;
+  background: #c2320c;
+  border-color: transparent;
+}
+.btn-success {
+  color: #fff;
+  background: #12805a;
+}
+.btn-success:hover:not(:disabled) {
+  background: #0e6b4a;
 }
 .btn-danger-soft {
   color: var(--danger);
   background: var(--danger-soft);
 }
 .btn-danger-soft:hover:not(:disabled) {
-  background: var(--danger);
+  background: #c2320c;
   color: #fff;
 }
 
@@ -323,6 +333,7 @@ select.input {
   margin-bottom: 16px;
 }
 .card-title {
+  font-family: var(--font-display);
   font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.01em;
