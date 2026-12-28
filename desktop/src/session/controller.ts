@@ -64,6 +64,8 @@ class Controller {
     this.sig.on('latency', (latency) => setApp({ latency }));
     this.sig.on('message', (m) => this.onMessage(m));
     this.sig.on('unauthorized', () => this.api.resetAuth());
+    this.sig.on('failed', () => void this.relocate());
+    window.addEventListener('online', () => this.sig.state !== 'online' && getApp().booted && void this.relocate());
     this.sig.on('replaced', () => {
       setApp({ serverError: 'Este dispositivo foi conectado em outra janela.' });
     });
@@ -234,7 +236,7 @@ class Controller {
       platform.log?.('warn', `registro em ${this.serverUrl()} falhou: ${String(e)}`);
       setApp({ conn: 'offline', serverError: msg });
       // Servidor local/LAN fora do ar: procura um servidor BreakDesk na rede e passa a usá-lo sozinho.
-      if (unreachable && (await this.autoDiscover())) return;
+      if (unreachable && (await this.autoDiscover())) return void this.registerLoop();
       this.registerTimer = setTimeout(() => void this.registerLoop(), this.registerBackoff);
       this.registerBackoff = Math.min(this.registerBackoff * 2, 30_000);
     }
@@ -253,6 +255,15 @@ class Controller {
       this.sig.stop();
     }
     return changed;
+  }
+
+  /**
+   * A ligação com o servidor caiu. O computador pode ter trocado de rede: procura de novo e, se
+   * o caminho mudou (saiu da rede do servidor ou voltou para ela), reconecta por ele. O ID é o
+   * mesmo, e uma sessão em andamento é retomada.
+   */
+  private async relocate(): Promise<void> {
+    if (await this.autoDiscover()) void this.registerLoop();
   }
 
   async discover(): Promise<DiscoveredServer[]> {

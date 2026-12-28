@@ -67,6 +67,7 @@ export class Api {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
       });
     } catch (e) {
       throw new ApiError(0, 'NETWORK', e instanceof Error ? e.message : 'network error');

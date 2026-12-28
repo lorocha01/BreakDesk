@@ -12,7 +12,15 @@ type Events = {
   replaced: void;
   /** Closed with 4401: token rejected. */
   unauthorized: void;
+  /** Não conseguiu conectar, ou a conexão caiu: o caminho até o servidor pode ter mudado. */
+  failed: void;
 };
+
+/** Numa rede de onde o endereço não existe, o sistema levaria minutos para desistir sozinho. */
+const CONNECT_TIMEOUT_MS = 8000;
+/** Pings seguidos sem resposta até considerar que a conexão morreu calada. Contagem, e não
+ *  relógio: com a janela oculta, os temporizadores do navegador passam a andar bem mais devagar. */
+const MAX_MISSED = 2;
 
 export class Signaling extends Emitter<Events> {
   private ws: WebSocket | null = null;
@@ -88,6 +96,7 @@ export class Signaling extends Emitter<Events> {
       platform.log?.('warn', `ws: sem token/url: ${String(e)}`);
       this.setState('offline');
       this.scheduleRetry();
+      this.emit('failed', undefined);
       return;
     }
     if (this.stopped) return;
@@ -101,7 +110,19 @@ export class Signaling extends Emitter<Events> {
       return;
     }
     this.ws = ws;
+    let missed = 0;
+    /** Desiste deste socket sem esperar o `close`, que pode demorar tanto quanto a conexão. */
+    const giveUp = (why: string) => {
+      if (this.ws !== ws) return;
+      platform.log?.('warn', `ws: ${why}`);
+      const { onclose } = ws;
+      ws.onclose = null;
+      ws.close();
+      onclose?.call(ws, new CloseEvent('close', { code: 1006, reason: why }));
+    };
+    const connectTimer = setTimeout(() => giveUp('sem resposta ao conectar'), CONNECT_TIMEOUT_MS);
     ws.onmessage = (ev) => {
+      missed = 0;
       let msg: ServerMessage;
       try {
         msg = JSON.parse(String(ev.data));
@@ -109,6 +130,7 @@ export class Signaling extends Emitter<Events> {
         return;
       }
       if (msg.type === 'welcome') {
+        clearTimeout(connectTimer);
         this.backoff = 1000;
         this.setState('online');
         this.ping();
@@ -120,9 +142,13 @@ export class Signaling extends Emitter<Events> {
     };
     ws.onopen = () => {
       this.clearPing();
-      this.pingTimer = setInterval(() => this.ping(), 10_000);
+      this.pingTimer = setInterval(() => {
+        if (missed++ >= MAX_MISSED) giveUp('servidor parou de responder');
+        else this.ping();
+      }, 10_000);
     };
     ws.onclose = (ev) => {
+      clearTimeout(connectTimer);
       platform.log?.('warn', `ws fechado: code=${ev.code} reason=${ev.reason || '-'}`);
       if (this.ws !== ws) return;
       this.ws = null;
@@ -135,6 +161,7 @@ export class Signaling extends Emitter<Events> {
       }
       if (ev.code === 4401) this.emit('unauthorized', undefined);
       this.scheduleRetry();
+      this.emit('failed', undefined);
     };
     ws.onerror = () => {
       /* onclose follows */
