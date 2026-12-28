@@ -24,7 +24,7 @@ sudo infra/instalar-servidor.sh
   `sudo infra/instalar-servidor.sh remoto.suaempresa.com.br`.
 
 O script instala o Docker (se faltar), gera todas as senhas, detecta NAT da nuvem para o
-TURN, libera as portas no `ufw`, sobe tudo e mostra o endereço final. Libere também as
+TURN, libera as portas no `ufw` ou no `iptables` (imagens Ubuntu da Oracle Cloud), sobe tudo e mostra o endereço final. Libere também as
 portas no **painel do provedor**: TCP 80, 443, 3478, 5349 e UDP 3478, 49160–49200.
 
 Depois, gere o instalador do app já apontando para esse servidor:

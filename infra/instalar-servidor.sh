@@ -57,6 +57,30 @@ if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   ufw allow 49160:49200/udp
 fi
 
+# Imagens Ubuntu da Oracle Cloud não usam ufw: o iptables já vem com um REJECT no fim do INPUT.
+# O coturn usa a rede do host e ficaria bloqueado (80/443 são publicadas pelo próprio Docker).
+abrir_iptables() {
+  local rules=/etc/iptables/rules.v4 proto ports rule
+  command -v iptables >/dev/null 2>&1 || return 0
+  iptables -S INPUT | grep -Eq '^-A INPUT -j (REJECT|DROP)' || return 0
+  echo "==> Liberando portas do TURN no firewall (iptables)"
+  while read -r proto ports; do
+    rule="INPUT -p $proto -m $proto --dport $ports -j ACCEPT"
+    # shellcheck disable=SC2086
+    iptables -C $rule 2>/dev/null || iptables -I $rule
+    # Persiste só estas regras; "netfilter-persistent save" gravaria também as do Docker.
+    if [ -f "$rules" ] && ! grep -qxF -- "-A $rule" "$rules"; then
+      sed -i "0,/^-A INPUT -j \\(REJECT\\|DROP\\)/s//-A $rule\\n&/" "$rules"
+    fi
+  done <<PORTAS
+tcp 3478
+udp 3478
+tcp 5349
+udp 49160:49200
+PORTAS
+}
+abrir_iptables
+
 echo "==> Subindo os serviços (a primeira vez leva alguns minutos)"
 docker compose up -d --build
 
