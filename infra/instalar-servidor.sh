@@ -17,6 +17,24 @@ cd "$(dirname "$0")"
 
 [ "$(id -u)" = 0 ] || { echo "Rode com sudo: sudo $0 $*"; exit 1; }
 
+# VPS de 1 GB: atualizar com tudo rodando (build + contêineres) pode esgotar a memória.
+criar_swap() {
+  local file=/swapfile mem_kb
+  mem_kb="$(awk '/^MemTotal/ {print $2}' /proc/meminfo)"
+  [ "$mem_kb" -lt 1572864 ] || return 0
+  [ "$(wc -l < /proc/swaps)" -le 1 ] || return 0
+  [ ! -e "$file" ] || return 0
+  echo "==> Pouca memória: criando 1 GB de swap"
+  if dd if=/dev/zero of="$file" bs=1M count=1024 status=none && chmod 600 "$file" \
+      && mkswap "$file" >/dev/null && swapon "$file"; then
+    grep -q "^$file " /etc/fstab || echo "$file none swap sw 0 0" >> /etc/fstab
+  else
+    rm -f "$file"
+    echo "    Não consegui criar o swap; seguindo sem ele."
+  fi
+}
+criar_swap
+
 echo "==> Verificando Docker"
 if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
@@ -97,6 +115,8 @@ abrir_iptables
 
 echo "==> Subindo os serviços (a primeira vez leva alguns minutos)"
 docker compose up -d --build
+# Discos pequenos: remove as sobras do build anterior.
+docker image prune -f >/dev/null 2>&1 || true
 
 echo "==> Aguardando o HTTPS de https://$DOMAIN"
 ok=""

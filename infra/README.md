@@ -31,6 +31,8 @@ TURN, libera as portas no `ufw` ou no `iptables` (imagens Ubuntu da Oracle Cloud
 mostra o endereço final. Libere também as portas no **painel do provedor**: TCP 80, 443, 3478 e
 UDP 3478, 49160–49200.
 
+Em VPS com menos de 1,5 GB de RAM e sem swap, o script cria 1 GB de swap em `/swapfile`.
+
 Depois, gere o instalador do app já apontando para esse servidor:
 
 ```bash
