@@ -17,7 +17,7 @@ use breakdesk_core::host::{
 };
 use breakdesk_core::input::InputHandle;
 use breakdesk_core::local_control::{
-    BlockGuard, LocalControls, OnLocalRelease, SystemControls, Volume,
+    BlockGuard, Display, LocalControls, OnLocalRelease, SystemControls, Volume,
 };
 use breakdesk_core::protocol::{IceCandidate, Permissions, QualityPreset, SessionMode, SignalData};
 
@@ -563,6 +563,8 @@ struct FakeControls {
     blocked: Arc<Mutex<bool>>,
     release: Mutex<Option<OnLocalRelease>>,
     volume: Mutex<Option<Volume>>,
+    /// Changed resolution (`None`: the user's own).
+    display: Mutex<Option<(u32, u32)>>,
 }
 
 struct FakeGuard(Arc<Mutex<bool>>);
@@ -600,6 +602,21 @@ impl LocalControls for FakeControls {
         v.level = level.unwrap_or(v.level);
         v.muted = muted.unwrap_or(v.muted);
         Ok(())
+    }
+    fn display(&self, _: i32, _: i32) -> Option<Display> {
+        Some(Display {
+            current: self.display.lock().unwrap().unwrap_or((1920, 1080)),
+            own: (1920, 1080),
+            modes: vec![(1920, 1080), (1280, 720)],
+        })
+    }
+    fn set_display(&self, _: i32, _: i32, size: (u32, u32)) -> anyhow::Result<()> {
+        anyhow::ensure!(size == (1280, 720), "modo inexistente");
+        *self.display.lock().unwrap() = Some(size);
+        Ok(())
+    }
+    fn restore_displays(&self) {
+        *self.display.lock().unwrap() = None;
     }
 }
 
@@ -720,4 +737,44 @@ async fn session_end_unblocks_input() {
     assert!(fake.is_blocked());
     session.stop("test").await;
     assert!(!fake.is_blocked());
+}
+
+/// Resolution of the monitor being watched: change, refusal, and back to the user's own at the end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn display_resolution_session() {
+    if std::env::var("DISPLAY").is_err() {
+        eprintln!("DISPLAY not set: skipped");
+        return;
+    }
+    let fake = Arc::new(FakeControls::default());
+    let access = Arc::new(AccessKeys::new(8));
+    let pw = access.temp().unwrap();
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = password_session_with("s-display", access, false, ev_tx, fake.clone());
+    let (_viewer, control, _files, mut dc_rx, _rtp) = connect_viewer(&session, &mut ev_rx).await;
+    let send = |v: Value| {
+        let control = control.clone();
+        async move { control.send_text(v.to_string()).await.unwrap() }
+    };
+    next_text(&mut dc_rx, "control", "auth_required").await;
+    send(json!({"t":"auth","password":pw})).await;
+    // Known once the capture has opened the monitor.
+    next_text(&mut dc_rx, "control", "monitor_changed").await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["display"]["current"], json!([1920, 1080]));
+    assert_eq!(c["display"]["modes"], json!([[1920, 1080], [1280, 720]]));
+
+    send(json!({"t":"display","size":[1280,720]})).await;
+    next_text(&mut dc_rx, "control", "monitor_changed").await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["display"]["current"], json!([1280, 720]));
+    assert_eq!(c["display"]["own"], json!([1920, 1080]));
+
+    send(json!({"t":"display","size":[5,5]})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["reason"], "failed");
+    assert_eq!(c["display"]["current"], json!([1280, 720]));
+
+    session.stop("test").await;
+    assert_eq!(*fake.display.lock().unwrap(), None, "restored");
 }

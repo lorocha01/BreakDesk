@@ -209,6 +209,12 @@
   background: radial-gradient(800px 500px at 50% 40%, rgba(219, 20, 60, 0.1), transparent 70%), var(--stage);
   touch-action: none;
 }
+.stage.actual .remote-video {
+  inset: 0 auto auto 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+}
 .stage.interactive {
   cursor: default;
 }
@@ -219,7 +225,11 @@
   pointer-events: none;
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--brand) 55%, transparent);
 }
+/* Fora do fluxo: dentro da grade, um vídeo maior que a janela esticava a linha e o rodapé do
+   monitor remoto ficava cortado. */
 .remote-video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -592,19 +602,64 @@ html.indicator-root,
 html.indicator-root body {
   background: transparent;
 }
+/* LED em volta da janela de sessão ativa. A luz é um disco que gira atrás de uma moldura: só a
+   rotação é animada, barata para a placa de vídeo mesmo com a tela sendo transmitida. */
+.led {
+  --led-a: #ff1f47;
+  --led-b: #ff8fa3;
+  position: relative;
+  height: 100vh;
+  padding: 14px;
+}
+.led.blocked {
+  --led-a: #facc15;
+  --led-b: #fff3b0;
+}
+.led-ring,
+.led-glow {
+  position: absolute;
+  inset: 12px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--led-a) 72%, #000);
+}
+.led-glow {
+  inset: 10px;
+  border-radius: 18px;
+  filter: blur(8px) saturate(1.3);
+}
+.led i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 640px;
+  height: 640px;
+  margin: -320px 0 0 -320px;
+  background: conic-gradient(transparent 0 8%, var(--led-a) 22%, var(--led-b) 25%, transparent 27% 58%, var(--led-a) 72%, var(--led-b) 75%, transparent 77%);
+  animation: led-turn 3.4s linear infinite;
+}
+@keyframes led-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
 .indicator {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 100vh;
-  padding: 0 10px 0 12px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  height: 100%;
+  padding: 0 10px 0 11px;
+  background: #0e0e0e;
   border-radius: 14px;
-  box-shadow: var(--shadow-md);
   user-select: none;
   -webkit-user-select: none;
   cursor: grab;
+}
+.indicator-time {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
 }
 .indicator .brand-plate {
   pointer-events: none; /* arrastar pela logo move a janela */

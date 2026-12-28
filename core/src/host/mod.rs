@@ -44,8 +44,8 @@ use crate::auth::{AccessKeys, AuthGuard, AuthOutcome, PasswordKind};
 use crate::input::{InputCmd, InputHandle};
 use crate::local_control::{BlockGuard, LocalControls};
 use crate::protocol::{
-    now_ms, random_id, ControlIn, ControlOut, IceCandidate, IceServer, Permissions, QualityPreset,
-    SessionMode, SignalData, VolumeInfo,
+    now_ms, random_id, ControlIn, ControlOut, DisplayInfo, IceCandidate, IceServer, Permissions,
+    QualityPreset, SessionMode, SignalData, VolumeInfo,
 };
 use crate::settings::Store;
 use files::{FilesMsg, FilesState};
@@ -184,6 +184,8 @@ pub(crate) struct Inner {
     ever_connected: AtomicBool,
     created: Instant,
     block: tokio::sync::Mutex<BlockState>,
+    /// The viewer changed a resolution: undo it when the session ends.
+    display_changed: AtomicBool,
 }
 
 /// A running host session. Cheap to clone.
@@ -235,6 +237,7 @@ impl HostSession {
             ever_connected: AtomicBool::new(false),
             created: Instant::now(),
             block: Default::default(),
+            display_changed: AtomicBool::new(false),
         });
 
         // capture thread → sample writer
@@ -271,6 +274,7 @@ impl HostSession {
                                 height,
                             })
                             .await;
+                            me.send_controls(None).await;
                         }
                     }
                 }
@@ -500,6 +504,7 @@ impl Inner {
         self.stream.running.store(false, Ordering::SeqCst);
         self.cfg.input.send(InputCmd::ReleaseAll);
         self.unblock_input("session_ended").await;
+        self.restore_display().await;
         let _ = tokio::time::timeout(
             Duration::from_millis(500),
             self.send_ctl(&ControlOut::Bye {
@@ -949,6 +954,7 @@ impl Inner {
                 let failed = !matches!(r, Ok(Ok(())));
                 self.send_controls(failed.then_some("failed")).await;
             }
+            ControlIn::Display { size } if perms.input => self.set_display(size).await,
             ControlIn::Monitor { index } => {
                 self.stream.monitor.store(index, Ordering::Relaxed);
             }
@@ -979,10 +985,13 @@ impl Inner {
     /// Tells the viewer the current state of the host controls.
     async fn send_controls(&self, reason: Option<&str>) {
         let c = self.cfg.controls.clone();
-        let (supported, volume) =
-            tokio::task::spawn_blocking(move || (c.can_block_input(), c.volume()))
-                .await
-                .unwrap_or((false, None));
+        let at = self.monitor_origin();
+        let (supported, volume, display) = tokio::task::spawn_blocking(move || {
+            let display = at.and_then(|(x, y)| c.display(x, y));
+            (c.can_block_input(), c.volume(), display)
+        })
+        .await
+        .unwrap_or((false, None, None));
         let (input_blocked, refused) = {
             let b = self.block.lock().await;
             (b.guard.is_some(), b.refused)
@@ -994,9 +1003,58 @@ impl Inner {
                 level: v.level,
                 muted: v.muted,
             }),
+            display: display.map(|d| DisplayInfo {
+                current: d.current,
+                own: d.own,
+                modes: d.modes,
+            }),
             reason: reason.map(Into::into),
         })
         .await;
+    }
+
+    /// Top-left corner of the monitor being watched: identifies it to the system.
+    fn monitor_origin(&self) -> Option<(i32, i32)> {
+        let m = self.stream.current_monitor.lock();
+        m.as_ref().map(|m| (m.x, m.y))
+    }
+
+    /// Changes the resolution of the monitor being watched (`None`: back to the user's own).
+    async fn set_display(&self, size: Option<(u32, u32)>) {
+        let ok = match (size, self.monitor_origin()) {
+            (None, _) => {
+                self.restore_display().await;
+                true
+            }
+            (Some(size), Some((x, y))) => {
+                // Before trying: a session that ends meanwhile must restore it anyway.
+                self.display_changed.store(true, Ordering::SeqCst);
+                let c = self.cfg.controls.clone();
+                let r = tokio::task::spawn_blocking(move || c.set_display(x, y, size)).await;
+                if let Ok(Err(e)) = &r {
+                    tracing::warn!("display: {e}");
+                }
+                matches!(r, Ok(Ok(())))
+            }
+            (Some(_), None) => false,
+        };
+        if self.is_closed() {
+            self.display_changed.store(true, Ordering::SeqCst);
+            return self.restore_display().await;
+        }
+        if ok {
+            self.audit("display_changed", json!({ "size": size }));
+            self.stream.reopen.store(true, Ordering::Relaxed);
+        } else {
+            self.send_controls(Some("failed")).await;
+        }
+    }
+
+    async fn restore_display(&self) {
+        if self.display_changed.swap(false, Ordering::SeqCst) {
+            let c = self.cfg.controls.clone();
+            let _ = tokio::task::spawn_blocking(move || c.restore_displays()).await;
+        }
     }
 
     async fn block_input(self: &Arc<Self>) {

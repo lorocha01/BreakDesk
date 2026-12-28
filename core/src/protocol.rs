@@ -180,6 +180,12 @@ pub enum ControlIn {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         muted: Option<bool>,
     },
+    /// Resolution of the current monitor; without a size, back to the user's own.
+    #[serde(rename = "display")]
+    Display {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<(u32, u32)>,
+    },
     #[serde(rename = "ping")]
     Ping {
         id: serde_json::Value,
@@ -257,6 +263,8 @@ pub enum ControlOut {
         input_blocked: bool,
         /// `None`: no output device or not supported.
         volume: Option<VolumeInfo>,
+        /// Resolutions of the current monitor. `None`: not supported.
+        display: Option<DisplayInfo>,
         /// `"local_release"` (whoever is at the computer unblocked it; no more blocks in this
         /// session) or `"failed"`.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -266,6 +274,14 @@ pub enum ControlOut {
     Perm { permissions: Permissions },
     #[serde(rename = "bye")]
     Bye { reason: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DisplayInfo {
+    pub current: (u32, u32),
+    /// The user's own resolution, restored when the session ends.
+    pub own: (u32, u32),
+    pub modes: Vec<(u32, u32)>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

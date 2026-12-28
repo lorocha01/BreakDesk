@@ -385,6 +385,7 @@ class Controller {
         stream: null,
         hostName: null,
         controls: null,
+        zoom: 'fit',
       },
     });
     rememberRecent({ deviceId: p.peer.deviceId, name: p.peer.name, os: p.peer.os });

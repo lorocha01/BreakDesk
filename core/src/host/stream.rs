@@ -46,6 +46,8 @@ pub struct StreamShared {
     pub preset: Mutex<QualityPreset>,
     pub viewport: Mutex<(u32, u32)>,
     pub keyframe: AtomicBool,
+    /// The monitor changed (resolution): open the capture again to learn its new geometry.
+    pub reopen: AtomicBool,
     pub stats: Mutex<StreamStats>,
     pub current_monitor: Mutex<Option<MonitorInfo>>,
 }
@@ -60,6 +62,7 @@ impl StreamShared {
             preset: Mutex::new(preset),
             viewport: Mutex::new((0, 0)),
             keyframe: AtomicBool::new(true),
+            reopen: AtomicBool::new(false),
             stats: Mutex::new(StreamStats::default()),
             current_monitor: Mutex::new(None),
         })
@@ -129,6 +132,9 @@ fn run(
         let t0 = Instant::now();
 
         let want = shared.monitor.load(Ordering::Relaxed);
+        if shared.reopen.swap(false, Ordering::Relaxed) {
+            capturer = None;
+        }
         if capturer.is_none() || want != cap_index {
             match open_capturer(want) {
                 Ok(c) => {

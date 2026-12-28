@@ -798,3 +798,18 @@ select.input {
   color: var(--text-2);
   background: var(--surface-2);
 }
+
+.view-menu {
+  left: 0;
+  top: 46px;
+  width: 300px;
+}
+.display-modes {
+  max-height: 232px;
+  overflow-y: auto;
+}
+.menu-note {
+  padding: 6px 10px 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}

@@ -19,6 +19,8 @@ import {
   Power,
   Radio,
   ShieldCheck,
+  Scaling,
+  Shrink,
   Volume1,
   Volume2,
   VolumeX,
@@ -227,6 +229,7 @@ function SessionBar({
 
       <div className="sb-tools">
         <MonitorsMenu viewer={viewer} disabled={!streaming} />
+        <ViewMenu viewer={viewer} disabled={!streaming} />
         <QualityMenu viewer={viewer} disabled={!streaming} />
         <KeysMenu viewer={viewer} disabled={!streaming || !viewer.permissions.input} />
         <BlockButton viewer={viewer} disabled={!streaming || !viewer.permissions.input} />
@@ -323,6 +326,68 @@ function MonitorsMenu({ viewer, disabled }: { viewer: ViewerState; disabled: boo
               {m.index === viewer.currentMonitor && <Check className="menu-meta" />}
             </button>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ViewMenu({ viewer, disabled }: { viewer: ViewerState; disabled: boolean }) {
+  const { open, setOpen, ref } = usePopover();
+  const d = viewer.permissions.input ? viewer.controls?.display : null;
+  const same = (a: [number, number], b: [number, number]) => a[0] === b[0] && a[1] === b[1];
+  const pick = (size?: [number, number]) => {
+    controller.viewer?.setDisplay(size);
+    setOpen(false);
+  };
+  return (
+    <div className="pop-anchor" ref={ref}>
+      <ToolButton icon={<Scaling />} label={t.session.view} onClick={() => setOpen(!open)} active={open} disabled={disabled} testId="view-button" />
+      {open && !disabled && (
+        <div className="popover view-menu">
+          <div className="menu-label">{t.session.viewTitle}</div>
+          {(
+            [
+              ['fit', <Shrink />, t.session.viewFit, t.session.viewFitHint],
+              ['actual', <Maximize />, t.session.viewActual, t.session.viewActualHint],
+            ] as const
+          ).map(([zoom, icon, label, hint]) => (
+            <button
+              key={zoom}
+              className={`menu-item${viewer.zoom === zoom ? ' selected' : ''}`}
+              onClick={() => {
+                patchViewer({ zoom });
+                setOpen(false);
+              }}
+              data-testid={`view-${zoom}`}
+            >
+              {icon}
+              <span>
+                {label}
+                <small>{hint}</small>
+              </span>
+              {viewer.zoom === zoom && <Check className="menu-meta" />}
+            </button>
+          ))}
+          {d && d.modes.length > 1 && (
+            <>
+              <div className="menu-sep" />
+              <div className="menu-label">{t.session.displayTitle}</div>
+              <div className="display-modes" data-testid="display-modes">
+                {d.modes.map((m) => (
+                  <button key={m.join()} className={`menu-item${same(m, d.current) ? ' selected' : ''}`} onClick={() => pick(same(m, d.own) ? undefined : m)}>
+                    <MonitorIcon />
+                    <span className="tabular">
+                      {m[0]} × {m[1]}
+                      {same(m, d.own) && <small>{t.session.displayOwn}</small>}
+                    </span>
+                    {same(m, d.current) && <Check className="menu-meta" />}
+                  </button>
+                ))}
+              </div>
+              <p className="menu-note">{t.session.displayHint}</p>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -485,6 +550,7 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [hasFrame, setHasFrame] = useState(false);
+  const [frame, setFrame] = useState({ w: 0, h: 0 });
   const [focused, setFocused] = useState(false);
   const pending = useRef<{ x: number; y: number } | null>(null);
   const raf = useRef<number | null>(null);
@@ -492,6 +558,7 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
   const buttons = useRef(new Set<number>());
   const wheelAcc = useRef({ dx: 0, dy: 0, timer: null as ReturnType<typeof setTimeout> | null });
   const canInput = viewer.permissions.input && viewer.status === 'streaming';
+  const actual = viewer.zoom === 'actual';
 
   useEffect(() => {
     const v = videoRef.current;
@@ -509,11 +576,36 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const dpr = window.devicePixelRatio || 1;
-      controller.viewer?.setViewport(el.clientWidth * dpr, el.clientHeight * dpr);
+      // Tamanho real: pede a imagem sem redução.
+      if (actual) controller.viewer?.setViewport(3840, 2160);
+      else controller.viewer?.setViewport(el.clientWidth * dpr, el.clientHeight * dpr);
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [actual]);
+
+  /** No tamanho real, a parte visível segue o mouse: na borda da janela, a borda do monitor. */
+  const pan = (clientX: number, clientY: number) => {
+    const el = stageRef.current;
+    const v = videoRef.current;
+    if (!actual || !el || !v) return;
+    const r = el.getBoundingClientRect();
+    const at = (pos: number, size: number, full: number) => (full > size ? -(full - size) * clamp((pos - size * 0.08) / (size * 0.84), 0, 1) : (size - full) / 2);
+    v.style.transform = `translate(${at(clientX - r.left, r.width, v.offsetWidth)}px, ${at(clientY - r.top, r.height, v.offsetHeight)}px)`;
+  };
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.style.transform = '';
+    if (actual) {
+      const r = stageRef.current!.getBoundingClientRect();
+      pan(r.left + r.width / 2, r.top + r.height / 2);
+    }
+  }, [actual, frame]);
+  const gotFrame = (el: HTMLVideoElement) => {
+    setHasFrame(true);
+    setFrame({ w: el.videoWidth, h: el.videoHeight });
+  };
 
   const norm = useCallback((clientX: number, clientY: number) => {
     const v = videoRef.current;
@@ -589,7 +681,7 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
   return (
     <div
       ref={stageRef}
-      className={`stage${canInput ? ' interactive' : ''}${focused ? ' focused' : ''}`}
+      className={`stage${actual ? ' actual' : ''}${canInput ? ' interactive' : ''}${focused ? ' focused' : ''}`}
       tabIndex={0}
       data-testid="remote-stage"
       onFocus={(e) => e.target === e.currentTarget && setFocused(true)}
@@ -600,6 +692,7 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
       }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerMove={(e) => {
+        if (!buttons.current.size) pan(e.clientX, e.clientY);
         if (!canInput) return;
         const p = norm(e.clientX, e.clientY);
         if (!p) return;
@@ -641,8 +734,10 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
         playsInline
         muted
         disablePictureInPicture
-        onLoadedData={() => setHasFrame(true)}
-        onResize={() => setHasFrame(true)}
+        onLoadedData={(e) => gotFrame(e.currentTarget)}
+        onResize={(e) => gotFrame(e.currentTarget)}
+        // Um ponto do monitor remoto para cada ponto deste monitor, seja qual for a escala do Windows.
+        style={actual && frame.w ? { width: frame.w / (window.devicePixelRatio || 1) } : undefined}
         data-testid="remote-video"
       />
       {overlay}

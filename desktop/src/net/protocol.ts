@@ -117,6 +117,7 @@ export type ViewerControlMsg =
   | { t: 'keyframe' }
   | { t: 'block_input'; on: boolean }
   | { t: 'volume'; level?: number; muted?: boolean }
+  | { t: 'display'; size?: [number, number] }
   | { t: 'ping'; id: number; ts: number }
   | { t: 'chat'; id: string; text: string; ts: number };
 
@@ -127,6 +128,8 @@ export interface RemoteControls {
   inputBlocked: boolean;
   /** null: sem dispositivo de saída ou sem suporte. */
   volume: { level: number; muted: boolean } | null;
+  /** Resoluções do monitor em exibição (hosts antigos não enviam). `own`: a do usuário, que volta ao fim da sessão. */
+  display?: { current: [number, number]; own: [number, number]; modes: [number, number][] } | null;
 }
 
 export type HostControlMsg =

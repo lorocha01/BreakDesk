@@ -105,7 +105,7 @@ async function fakeHost(page, server, opts) {
               permissions: { input: true, files: true, chat: true },
             }),
           );
-        const ctl = { canBlockInput: true, inputBlocked: false, volume: { level: 80, muted: false } };
+        const ctl = { canBlockInput: true, inputBlocked: false, volume: { level: 80, muted: false }, display: { current: [1920, 1080], own: [1920, 1080], modes: [[1920, 1080], [1366, 768], [1280, 720]] } };
         const sendControls = (reason) => control.send(JSON.stringify({ t: 'controls', ...ctl, reason }));
         // Atalho usado por quem está no computador remoto.
         H.localRelease = () => {
@@ -130,6 +130,10 @@ async function fakeHost(page, server, opts) {
           }
           if (m.t === 'block_input') {
             ctl.inputBlocked = m.on;
+            sendControls();
+          }
+          if (m.t === 'display') {
+            ctl.display.current = m.size ?? ctl.display.own;
             sendControls();
           }
           if (m.t === 'volume') {
@@ -291,6 +295,43 @@ async function run() {
       await page.waitForTimeout(300);
       const rec3 = await hostPage.evaluate(() => window.__host.received);
       check(rec3.some((m) => m.t === 'monitor' && m.index === 1), 'monitor switch');
+
+      // o monitor remoto aparece inteiro na janela, sem tela cheia, mesmo com imagem maior que ela
+      const fits = () =>
+        page.evaluate(() => {
+          const s = document.querySelector('[data-testid=remote-stage]').getBoundingClientRect();
+          const v = document.querySelector('[data-testid=remote-video]').getBoundingClientRect();
+          return v.top >= s.top - 1 && v.bottom <= s.bottom + 1 && v.left >= s.left - 1 && v.right <= s.right + 1;
+        });
+      await page.setViewportSize({ width: 700, height: 340 });
+      await page.waitForTimeout(400);
+      check(await fits(), 'whole remote monitor visible in a small window');
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.click('[data-testid=view-button]');
+      await page.click('[data-testid=view-actual]');
+      await page.waitForTimeout(400);
+      const shown = await page.evaluate(() => {
+        const v = document.querySelector('[data-testid=remote-video]');
+        return [Math.round(v.getBoundingClientRect().width * devicePixelRatio), v.videoWidth];
+      });
+      check(Math.abs(shown[0] - shown[1]) <= 1, `actual size: one to one (${shown})`);
+      await page.click('[data-testid=view-button]');
+      await page.click('[data-testid=view-fit]');
+      check(await fits(), 'back to fit');
+      // resolução do monitor remoto
+      const pickMode = async (text) => {
+        await page.click('[data-testid=view-button]');
+        await page.click(`[data-testid=display-modes] >> text=${text}`);
+        await page.waitForTimeout(200);
+      };
+      await pickMode('1366 × 768');
+      await page.click('[data-testid=view-button]');
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: path.join(OUT, 'e2e-view.png') });
+      await page.click('[data-testid=view-button]');
+      await pickMode('1920 × 1080');
+      const sizes = (await hostPage.evaluate(() => window.__host.received)).filter((m) => m.t === 'display').map((m) => m.size ?? 'own');
+      check(JSON.stringify(sizes) === '[[1366,768],"own"]', `remote resolution changed and restored (${JSON.stringify(sizes)})`);
 
       // volume do computador remoto
       await page.click('[data-testid=sound-button]');

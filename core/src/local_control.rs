@@ -1,5 +1,5 @@
 //! Controls over the host computer itself, requested by the viewer: blocking the local
-//! (physical) mouse and keyboard, and the system output volume.
+//! (physical) mouse and keyboard, the system output volume and the monitor resolution.
 //!
 //! Safety rules enforced here and in the host session:
 //! - only *physical* events are blocked; the remote input (injected) keeps working;
@@ -20,6 +20,25 @@ pub struct Volume {
     pub muted: bool,
 }
 
+pub type Size = (u32, u32);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Display {
+    pub current: Size,
+    /// What the user has configured; the session goes back to it when it ends.
+    pub own: Size,
+    /// Largest first.
+    pub modes: Vec<Size>,
+}
+
+/// Sorted, without duplicates (each size repeats per refresh rate) nor sizes too small to use.
+pub fn tidy_modes(modes: impl Iterator<Item = Size>) -> Vec<Size> {
+    let mut v: Vec<Size> = modes.filter(|m| m.0 >= 1024 && m.1 >= 600).collect();
+    v.sort_unstable_by_key(|&(w, h)| std::cmp::Reverse((u64::from(w) * u64::from(h), w)));
+    v.dedup();
+    v
+}
+
 /// Keeps the block active while alive.
 pub type BlockGuard = Box<dyn Any + Send>;
 pub type OnLocalRelease = Box<dyn FnOnce() + Send>;
@@ -34,6 +53,15 @@ pub trait LocalControls: Send + Sync + 'static {
     /// `None` when there is no output device or the platform is not supported.
     fn volume(&self) -> Option<Volume>;
     fn set_volume(&self, level: Option<u8>, muted: Option<bool>) -> anyhow::Result<()>;
+    /// Monitor whose top-left corner is at `(x, y)`; `None` if it cannot be changed.
+    fn display(&self, _x: i32, _y: i32) -> Option<Display> {
+        None
+    }
+    fn set_display(&self, _x: i32, _y: i32, _size: Size) -> anyhow::Result<()> {
+        anyhow::bail!("troca de resolução disponível só no Windows")
+    }
+    /// Gives every monitor its own resolution back.
+    fn restore_displays(&self) {}
 }
 
 /// The real computer.
@@ -54,6 +82,17 @@ impl LocalControls for SystemControls {
     }
     fn set_volume(&self, level: Option<u8>, muted: Option<bool>) -> anyhow::Result<()> {
         crate::win::volume::set(level, muted)
+    }
+    fn display(&self, x: i32, y: i32) -> Option<Display> {
+        crate::win::display::get(x, y)
+            .map_err(|e| tracing::debug!("display: {e}"))
+            .ok()
+    }
+    fn set_display(&self, x: i32, y: i32, size: Size) -> anyhow::Result<()> {
+        crate::win::display::set(x, y, size)
+    }
+    fn restore_displays(&self) {
+        crate::win::display::restore();
     }
 }
 
@@ -145,6 +184,22 @@ impl BlockFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modes_are_unique_and_largest_first() {
+        let m = [
+            (1920, 1080),
+            (640, 480),
+            (1280, 720),
+            (1920, 1080),
+            (1920, 1200),
+            (1024, 768),
+        ];
+        assert_eq!(
+            tidy_modes(m.into_iter()),
+            [(1920, 1200), (1920, 1080), (1280, 720), (1024, 768)]
+        );
+    }
 
     const CTRL: u32 = 0xA2;
     const ALT: u32 = 0xA4;

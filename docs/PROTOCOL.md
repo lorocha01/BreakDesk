@@ -151,6 +151,7 @@ Viewer → host:
 - `{t:'keyframe'}`
 - `{t:'block_input', on}` — bloqueia/libera o mouse e o teclado **físicos** do host (exige a permissão `input`)
 - `{t:'volume', level?:0..100, muted?}` — volume do sistema no host; campo ausente não muda (exige `input`)
+- `{t:'display', size?:[w,h]}` — resolução do monitor em exibição; sem `size`, volta à do usuário (exige `input`)
 - `{t:'ping', id, ts}`
 - `{t:'chat', id, text, ts}`
 
@@ -167,7 +168,7 @@ Host → viewer:
   Para diagnóstico, o host aceita `BREAKDESK_CAPTURE=gdi` e `BREAKDESK_ENCODER=openh264` no ambiente.
 - `{t:'pong', id, ts}`
 - `{t:'chat', id, text, ts}`
-- `{t:'controls', canBlockInput, inputBlocked, volume:{level,muted}|null, reason?}` — depois do `hello` e
+- `{t:'controls', canBlockInput, inputBlocked, volume:{level,muted}|null, display:{current,own,modes}|null, reason?}` — depois do `hello` e
   a cada mudança. `volume: null`: sem dispositivo de saída ou sem suporte. `reason`: `local_release`
   (quem está no computador destravou; `canBlockInput` fica `false` até o fim da sessão) ou `failed`.
   Hosts antigos não enviam: o viewer deixa os dois controles desativados.

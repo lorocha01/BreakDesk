@@ -319,11 +319,11 @@ export class ViewerSession {
         }));
         break;
       case 'controls': {
-        const { canBlockInput, inputBlocked, volume, reason } = msg;
+        const { canBlockInput, inputBlocked, volume, display, reason } = msg;
         // Enquanto o usuário mexe no volume, a resposta (atrasada) do host não puxa o controle de volta.
         const adjusting = Date.now() - this.volumeTouched < 600;
         patchViewer((v) => ({
-          controls: { canBlockInput, inputBlocked, volume: adjusting && volume ? (v.controls?.volume ?? volume) : volume },
+          controls: { canBlockInput, inputBlocked, display, volume: adjusting && volume ? (v.controls?.volume ?? volume) : volume },
         }));
         if (reason === 'local_release') notify('warning', t.session.blockReleased, t.session.blockReleasedHint);
         else if (reason === 'failed') notify('error', t.session.controlFailed);
@@ -387,6 +387,11 @@ export class ViewerSession {
       this.volumePending = null;
       if (p && !this.closed) this.sendInput({ t: 'volume', ...p });
     }, 80);
+  }
+
+  /** Troca a resolução do monitor remoto; sem tamanho, volta à do usuário. */
+  setDisplay(size?: [number, number]): void {
+    this.sendInput({ t: 'display', size });
   }
 
   selectMonitor(index: number): void {

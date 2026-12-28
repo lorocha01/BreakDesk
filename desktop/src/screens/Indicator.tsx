@@ -31,29 +31,33 @@ export function Indicator() {
 
   const who = st?.peerName || (st?.peerId ? formatId(st.peerId) : '…');
   return (
-    <div className="indicator" data-tauri-drag-region>
-      <BrandMark size={34} />
-      <span className={`live-dot${st?.state === 'reconnecting' ? ' warn' : ''}`} data-tauri-drag-region />
-      <div className="indicator-text" data-tauri-drag-region>
-        <strong data-tauri-drag-region>{st?.blockedHotkey ? t.hosting.inputBlocked : t.hosting.active}</strong>
-        <span data-tauri-drag-region>
-          {st?.blockedHotkey ? (
-            t.hosting.inputBlockedHint(st.blockedHotkey)
-          ) : (
-            <>
-              {who}
-              {st?.startedAt ? ` · ${formatClock((now - st.startedAt) / 1000)}` : ''}
-            </>
-          )}
-        </span>
+    <div className={`led${st?.blockedHotkey ? ' blocked' : ''}`}>
+      <span className="led-glow" aria-hidden>
+        <i />
+      </span>
+      <span className="led-ring" aria-hidden>
+        <i />
+      </span>
+      <div className="indicator" data-tauri-drag-region>
+        <BrandMark size={34} />
+        <span className={`live-dot${st?.state === 'reconnecting' ? ' warn' : ''}`} data-tauri-drag-region />
+        <div className="indicator-text" data-tauri-drag-region>
+          <strong data-tauri-drag-region>{st?.blockedHotkey ? t.hosting.inputBlocked : t.hosting.active}</strong>
+          <span data-tauri-drag-region>{st?.blockedHotkey ? t.hosting.inputBlockedHint(st.blockedHotkey) : who}</span>
+        </div>
+        {st?.startedAt ? (
+          <span className="indicator-time tabular" data-tauri-drag-region>
+            {formatClock((now - st.startedAt) / 1000)}
+          </span>
+        ) : null}
+        <button className="icon-btn sm ind-btn" onClick={() => void emit('indicator://open-chat', {})} title={t.hosting.chat} aria-label={t.hosting.chat}>
+          <MessageSquare />
+          {st?.unread ? <span className="dot-badge">{st.unread}</span> : null}
+        </button>
+        <button className="btn btn-danger btn-sm" onClick={() => void emit('indicator://end', {})}>
+          <Power /> {t.session.end}
+        </button>
       </div>
-      <button className="icon-btn sm ind-btn" onClick={() => void emit('indicator://open-chat', {})} title={t.hosting.chat} aria-label={t.hosting.chat}>
-        <MessageSquare />
-        {st?.unread ? <span className="dot-badge">{st.unread}</span> : null}
-      </button>
-      <button className="btn btn-danger btn-sm" onClick={() => void emit('indicator://end', {})}>
-        <Power /> {t.session.end}
-      </button>
     </div>
   );
 }

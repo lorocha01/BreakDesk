@@ -127,6 +127,8 @@ export interface ViewerState {
   hostName: string | null;
   /** null: o host não informou (versão antiga) ou a sessão ainda não começou. */
   controls: RemoteControls | null;
+  /** fit: monitor inteiro na janela. actual: tamanho real, a imagem acompanha o mouse. */
+  zoom: 'fit' | 'actual';
 }
 
 export interface OutgoingState {

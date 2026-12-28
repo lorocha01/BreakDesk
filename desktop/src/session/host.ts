@@ -427,7 +427,8 @@ export class HostController {
         this.pushIndicator();
         return;
       }
-      const width = 440;
+      // Inclui 14 px de cada lado para o brilho do LED (a janela é transparente).
+      const width = 500;
       let x: number | undefined;
       let y: number | undefined;
       try {
@@ -435,7 +436,7 @@ export class HostController {
         if (m) {
           const sf = m.scaleFactor || 1;
           x = Math.round(m.position.x / sf + m.size.width / sf / 2 - width / 2);
-          y = Math.round(m.position.y / sf + 12);
+          y = Math.round(m.position.y / sf + 2);
         }
       } catch {
         /* default position */
@@ -444,7 +445,7 @@ export class HostController {
         url: 'index.html#/indicator',
         title: 'BreakDesk — sessão ativa',
         width,
-        height: 56,
+        height: 84,
         x,
         y,
         center: x == null,
@@ -453,7 +454,9 @@ export class HostController {
         alwaysOnTop: true,
         skipTaskbar: true,
         focus: false,
-        shadow: true,
+        shadow: false,
+        transparent: true,
+        backgroundColor: [0, 0, 0, 0],
       });
       w.once('tauri://error', (e) => console.warn('[indicator] create failed', e));
       w.once('tauri://created', () => setTimeout(() => this.pushIndicator(), 300));
