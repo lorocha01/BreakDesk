@@ -24,16 +24,30 @@ import { platform } from '../platform';
 import { controller } from '../session/controller';
 import { removeRecent, setApp, toast, updateRecent, useApp, type RecentDevice } from '../store/app';
 import { Avatar, EmptyState, Skeleton, usePopover } from '../components/ui';
+import { LinkStage } from '../components/LinkStage';
+import { RollingDigits } from '../components/RollingDigits';
 import { HostingCard } from './HostingCard';
 
 export function Home() {
   const host = useApp((s) => s.host);
+  const conn = useApp((s) => s.conn);
+  const latency = useApp((s) => s.latency);
+  const [target, setTarget] = useState('');
   return (
     <div className="page home">
-      <div className="home-grid">
-        <IdCard />
-        <ConnectCard />
-      </div>
+      <section className="deck">
+        <LinkStage
+          conn={conn}
+          digits={target.length}
+          beat={latency}
+          from={controller.deviceName}
+          to={target ? <span className="tabular">{formatId(target)}</span> : t.home.otherComputer}
+        />
+        <div className="deck-cols">
+          <IdCard />
+          <ConnectCard value={target} setValue={setTarget} />
+        </div>
+      </section>
       {host && <HostingCard />}
       <RecentCard />
     </div>
@@ -52,12 +66,11 @@ function IdCard() {
     setTimeout(() => setCopied(false), 1600);
   };
   return (
-    <section className="card id-card" aria-labelledby="id-card-title">
-      <div className="id-card-deco" aria-hidden />
+    <div className="id-card" role="group" aria-labelledby="id-card-title">
       <div className="id-card-top">
-        <span className="eyebrow" id="id-card-title">
+        <h2 className="card-title" id="id-card-title">
           {t.home.thisComputer}
-        </span>
+        </h2>
         {platform.canHost ? (
           <span className="badge success" title={t.settings.approvalModeHints[access.approvalMode]}>
             <ShieldCheck /> {t.home.approvalBadge[access.approvalMode]}
@@ -70,7 +83,7 @@ function IdCard() {
       <div className="id-row">
         {deviceId ? (
           <span className="id-value tabular" data-testid="own-id" data-id={deviceId}>
-            {formatId(deviceId)}
+            <RollingDigits value={formatId(deviceId)} />
           </span>
         ) : (
           <span className="id-value placeholder" data-testid="own-id-pending">
@@ -97,12 +110,8 @@ function IdCard() {
             {identity?.fingerprint ?? '····:····:····:····'}
           </span>
         </span>
-        <span>
-          <Monitor />
-          {controller.deviceName}
-        </span>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -154,7 +163,11 @@ function TempPasswordRow() {
           data-password={password}
           aria-label={t.home.tempPassword}
         >
-          {visible ? password : '•'.repeat(password.length)}
+          {[...(visible ? password : '•'.repeat(password.length))].map((c, i) => (
+            <span key={`${password}${visible}${i}`} className="pw-char" style={{ animationDelay: `${i * 28}ms` }}>
+              {c}
+            </span>
+          ))}
         </span>
         <div className="pw-actions">
           <button
@@ -184,8 +197,7 @@ function TempPasswordRow() {
   );
 }
 
-function ConnectCard() {
-  const [value, setValue] = useState('');
+function ConnectCard({ value, setValue }: { value: string; setValue: (v: string) => void }) {
   const [touched, setTouched] = useState(false);
   const conn = useApp((s) => s.conn);
   const busy = useApp((s) => !!s.outgoing || !!s.viewer);
@@ -206,7 +218,7 @@ function ConnectCard() {
   };
 
   return (
-    <section className="card connect-card" aria-labelledby="connect-title">
+    <div className="connect-card" role="group" aria-labelledby="connect-title">
       <div className="card-head" style={{ marginBottom: 6 }}>
         <div>
           <h2 className="card-title" id="connect-title">
@@ -240,7 +252,7 @@ function ConnectCard() {
         </p>
         <button
           type="submit"
-          className="btn btn-gradient btn-lg btn-block"
+          className={`btn btn-gradient btn-lg btn-block connect-btn${valid && !isSelf ? ' armed' : ''}`}
           disabled={busy || conn !== 'online'}
           data-testid="connect-button"
         >
@@ -254,7 +266,7 @@ function ConnectCard() {
           </p>
         )}
       </form>
-    </section>
+    </div>
   );
 }
 

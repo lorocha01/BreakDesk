@@ -1,6 +1,6 @@
 import { isPublicServer } from '../net/protocol';
 import { History as HistoryIcon, House, Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { t } from '../i18n';
 import { formatId } from '../lib/format';
 import { controller } from '../session/controller';
@@ -40,7 +40,8 @@ export function Shell() {
         <div className="sidebar-brand">
           <Logo />
         </div>
-        <nav className="nav" aria-label="Principal">
+        <nav className="nav" aria-label="Principal" style={{ '--at': NAV.findIndex((n) => n.view === view) } as CSSProperties}>
+          <span className="nav-thumb" aria-hidden />
           {NAV.map((n) => (
             <button
               key={n.view}

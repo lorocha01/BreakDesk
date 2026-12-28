@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-desktop"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "breakdesk-core",
@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-relay"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",

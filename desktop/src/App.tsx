@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from './store/app';
 import { controller } from './session/controller';
 import { Shell } from './screens/Shell';
@@ -10,6 +10,12 @@ import { BrandMark } from './components/ui';
 export function App() {
   const hasViewer = useApp((s) => !!s.viewer);
   const booted = useApp((s) => s.booted);
+  // A abertura toca uma vez, inteira; o app continua carregando por trás dela.
+  const [intro, setIntro] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const id = setTimeout(() => setIntro(false), 1250);
+    return () => clearTimeout(id);
+  }, []);
 
   useEffect(() => {
     void controller.boot();
@@ -18,10 +24,13 @@ export function App() {
   // Keep the indicator window in sync with host state
   useEffect(() => useApp.subscribe((s, prev) => s.host !== prev.host && controller.host.pushIndicator()), []);
 
-  if (!booted) {
+  if (!booted || intro) {
     return (
       <div className="splash">
-        <BrandMark size={72} className="splash-logo" />
+        <div className="splash-lockup">
+          <BrandMark size={92} wide className="splash-logo" />
+          <span className="splash-word">BreakDesk</span>
+        </div>
       </div>
     );
   }

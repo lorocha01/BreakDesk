@@ -7,6 +7,7 @@ import './styles/base.css';
 import './styles/components.css';
 import './styles/layout.css';
 import './styles/session.css';
+import './styles/deck.css';
 import { App } from './App';
 import { Indicator } from './screens/Indicator';
 import { isTauri } from './platform';

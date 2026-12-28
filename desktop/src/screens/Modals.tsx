@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { AlertOctagon, Fingerprint, Loader2, ShieldAlert, ShieldCheck, XCircle, Clock } from 'lucide-react';
+import { AlertOctagon, Fingerprint, ShieldAlert, ShieldCheck, XCircle, Clock } from 'lucide-react';
 import { t } from '../i18n';
 import { formatId } from '../lib/format';
 import { controller } from '../session/controller';
 import { setApp, useApp } from '../store/app';
 import type { Permissions } from '../net/protocol';
+import { LinkStage } from '../components/LinkStage';
 import { Avatar, Modal, Switch, useNow } from '../components/ui';
 
 export function IncomingModal() {
@@ -99,7 +100,7 @@ export function OutgoingModal() {
   if (!o) return null;
   const waiting = o.status === 'sending' || o.status === 'pending';
   const close = () => controller.cancelOutgoing();
-  let icon = <Loader2 className="spin" />;
+  let icon = <AlertOctagon />;
   let title: string = t.outgoing.waiting;
   let hint: string = t.outgoing.waitingHint(formatId(o.targetId));
   let tone = 'brand';
@@ -122,15 +123,13 @@ export function OutgoingModal() {
   return (
     <Modal labelledBy="outgoing-title" testId="outgoing-modal" onClose={waiting ? undefined : close} width={420}>
       <div className="modal-body outgoing">
-        <div className={`outgoing-visual ${tone}`}>
-          {waiting && (
-            <>
-              <span className="ring r1" />
-              <span className="ring r2" />
-            </>
-          )}
-          <span className="outgoing-icon">{icon}</span>
-        </div>
+        {waiting ? (
+          <LinkStage conn="online" calling height={112} />
+        ) : (
+          <div className={`outgoing-visual ${tone}`}>
+            <span className="outgoing-icon">{icon}</span>
+          </div>
+        )}
         <div className="modal-title" id="outgoing-title" data-testid="outgoing-status" data-status={o.status}>
           {title}
         </div>

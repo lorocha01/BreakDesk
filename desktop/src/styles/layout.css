@@ -34,20 +34,6 @@
   color: var(--brand);
 }
 
-.splash {
-  height: 100%;
-  display: grid;
-  place-items: center;
-  background: var(--bg);
-}
-.splash-logo {
-  width: 72px;
-  height: 72px;
-  border-radius: 17px;
-  animation: pop-in 600ms var(--ease) both, pulse-ring 1.8s 600ms infinite;
-  color: rgba(219, 20, 60, 0.4);
-}
-
 /* ---------- Shell ---------- */
 .shell {
   display: grid;
@@ -95,21 +81,9 @@
 }
 .nav-item.active {
   color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border);
 }
 .nav-item.active svg {
   color: var(--brand);
-}
-.nav-item.active::before {
-  content: '';
-  position: absolute;
-  left: -14px;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--brand-grad);
 }
 .nav-live {
   margin-left: auto;
@@ -128,10 +102,7 @@
   border-top: 1px solid var(--border);
 }
 .sidebar-device-label {
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12.5px;
   color: var(--text-3);
 }
 .sidebar-device-id {
@@ -223,36 +194,6 @@
 }
 
 /* ---------- Home ---------- */
-.home-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 20px;
-}
-.id-card {
-  position: relative;
-  overflow: hidden;
-  padding: 26px 28px 22px;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--brand) 7%, var(--surface)) 0%, var(--surface) 55%);
-}
-.id-card-deco {
-  position: absolute;
-  right: -70px;
-  top: -70px;
-  width: 300px;
-  height: 300px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 70%, rgba(244, 89, 37, 0.14), transparent 60%),
-    radial-gradient(circle at 70% 30%, rgba(219, 20, 60, 0.24), transparent 62%);
-  filter: blur(4px);
-  pointer-events: none;
-}
-.id-card-deco::after {
-  content: '';
-  position: absolute;
-  inset: 70px;
-  border-radius: 50%;
-  border: 1px dashed color-mix(in srgb, var(--brand) 30%, transparent);
-}
 .id-card-top {
   position: relative;
   display: flex;
@@ -281,11 +222,7 @@
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   font-family: var(--font-display);
-  background: var(--brand-grad-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: fade-in var(--dur-slow) var(--ease);
+  color: var(--text);
 }
 .id-value.placeholder {
   display: block;
@@ -396,7 +333,6 @@
 }
 
 .connect-card {
-  padding: 22px 24px 22px;
   display: flex;
   flex-direction: column;
 }
@@ -783,16 +719,6 @@
 .outgoing-visual.warning .outgoing-icon {
   background: var(--warning);
   box-shadow: 0 14px 30px -12px var(--warning);
-}
-.ring {
-  position: absolute;
-  inset: 11px;
-  border-radius: 22px;
-  background: var(--brand);
-  animation: radar-soft 2.2s var(--ease) infinite;
-}
-.ring.r2 {
-  animation-delay: 1.1s;
 }
 .outgoing-target {
   display: flex;
@@ -1321,9 +1247,6 @@
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
-  .home-grid {
-    grid-template-columns: 1fr;
-  }
   .hosting-body {
     grid-template-columns: 1fr;
   }

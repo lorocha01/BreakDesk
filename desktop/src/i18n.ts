@@ -29,6 +29,7 @@ export const t = {
     greeting: 'Bem-vindo ao BreakDesk',
     subtitle: 'Compartilhe seu ID para receber suporte ou acesse outro computador.',
     thisComputer: 'Este computador',
+    otherComputer: 'Outro computador',
     yourId: 'Seu ID',
     idHint: 'Informe o ID e a senha ao técnico que vai atender você.',
     copy: 'Copiar ID',

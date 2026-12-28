@@ -1,0 +1,298 @@
+/* Painel principal: a linha da logo mostra a ligação entre os dois computadores. */
+
+/* ---------- Abertura: a logo é revelada no sentido da seta ---------- */
+.splash {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: var(--bg-tint), var(--bg);
+}
+.splash-lockup {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+}
+.splash-logo {
+  animation: plate-in 420ms var(--ease) both;
+}
+.splash-logo img {
+  animation: wipe-up-right 760ms 180ms cubic-bezier(0.7, 0, 0.2, 1) both;
+}
+.splash-word {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  animation: rise-in 420ms 620ms var(--ease) both;
+}
+@keyframes plate-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+@keyframes wipe-up-right {
+  from {
+    clip-path: polygon(0 100%, 0 100%, 0 100%);
+  }
+  to {
+    clip-path: polygon(0 100%, 0 -110%, 210% 100%);
+  }
+}
+
+/* ---------- Painel ---------- */
+.deck {
+  position: relative;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--deck);
+  box-shadow: var(--deck-shadow);
+}
+.deck-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+}
+.id-card,
+.connect-card {
+  padding: 24px 28px 26px;
+  min-width: 0;
+}
+.connect-card {
+  border-left: 1px solid var(--border);
+}
+
+/* ---------- Linha ---------- */
+.link-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px 20px 0 0;
+}
+.link-stage svg {
+  display: block;
+}
+.ls-bar > g {
+  transition: transform 620ms var(--spring);
+}
+.ls-bar polyline {
+  fill: none;
+  stroke: #ff4d6a;
+  stroke-width: 1.5;
+  opacity: 0;
+  transition: opacity var(--dur-slow) var(--ease);
+}
+.ls-solid {
+  stop-color: var(--bar);
+}
+.ls-fade {
+  stop-color: var(--bar);
+  stop-opacity: 0.12;
+}
+/* Rompida: as metades se afastam e a borda do corte pega a luz da linha. */
+.ls-bar.broken .up {
+  transform: translateY(-9px);
+}
+.ls-bar.broken .down {
+  transform: translateY(9px);
+}
+.ls-bar.broken polyline {
+  opacity: 0.75;
+}
+.ls-track,
+.ls-line {
+  fill: none;
+  stroke-linejoin: miter;
+}
+.ls-track {
+  stroke: var(--track);
+  stroke-width: 2;
+}
+.ls-line {
+  stroke: #e3173f;
+  stroke-width: 5;
+  stroke-dasharray: 1;
+  transition: stroke-dashoffset 620ms var(--ease), stroke var(--dur-slow);
+}
+.ls-head {
+  fill: var(--track);
+  transition: fill 260ms 280ms var(--ease);
+}
+.ready .ls-head {
+  fill: #e3173f;
+}
+.link-stage.offline .ls-line {
+  stroke: var(--text-3);
+}
+.ls-pulse {
+  fill: #fff;
+  offset-rotate: 0deg;
+  offset-distance: 0%;
+  opacity: 0;
+  filter: drop-shadow(0 0 7px #ff4d6a);
+  animation: travel 1100ms cubic-bezier(0.45, 0, 0.3, 1) both;
+}
+:root[data-theme='light'] .ls-pulse {
+  fill: #db143c;
+}
+.link-stage.connecting .ls-pulse {
+  --to: 24% !important;
+  animation: travel 1300ms var(--ease) infinite;
+}
+.link-stage.calling .ls-pulse {
+  animation: travel 1500ms cubic-bezier(0.45, 0, 0.3, 1) infinite;
+}
+@keyframes travel {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  18%,
+  78% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: var(--to);
+    opacity: 0;
+  }
+}
+.ls-node {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ls-node svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ls-node > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ls-node.from {
+  left: 28px;
+  bottom: 10px;
+  max-width: min(168px, 21%);
+}
+.ls-node.to {
+  right: 22px;
+  top: 14px;
+  width: min(146px, 20%);
+  transition: color var(--dur) var(--ease);
+}
+.link-stage.ready .ls-node.to {
+  color: var(--text);
+}
+.outgoing .link-stage {
+  width: 100%;
+  margin-bottom: 14px;
+  border-radius: 14px;
+}
+
+/* ---------- ID: gira como um contador ---------- */
+.roll-cells {
+  display: inline-flex;
+}
+.roll-cell {
+  height: 1.1em;
+  overflow: hidden;
+}
+.roll-strip {
+  display: grid;
+  line-height: 1.1;
+  transform: translateY(calc(var(--d) * -1.1em));
+  transition: transform 900ms var(--ease);
+  animation: roll-in 1000ms var(--ease) backwards;
+}
+.roll-gap {
+  width: 0.28em;
+}
+@keyframes roll-in {
+  from {
+    transform: translateY(0);
+  }
+}
+
+/* ---------- Senha: troca letra a letra ---------- */
+.pw-char {
+  display: inline-block;
+  animation: char-in 320ms var(--ease) backwards;
+}
+@keyframes char-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5em) rotateX(-60deg);
+  }
+}
+
+/* ---------- Conectar ---------- */
+.connect-btn {
+  position: relative;
+  overflow: hidden;
+}
+.connect-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%);
+  transform: translateX(-100%);
+}
+/* O ID ficou completo: um brilho único chama para o próximo passo. */
+.connect-btn.armed:not(:disabled)::after {
+  animation: sheen 800ms 420ms var(--ease);
+}
+.connect-btn svg {
+  transition: transform var(--dur) var(--spring);
+}
+.connect-btn:hover:not(:disabled) svg {
+  transform: translateX(4px);
+}
+@keyframes sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* ---------- Menu: o marcador desliza até o item ---------- */
+.nav {
+  position: relative;
+}
+.nav-thumb {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--surface-3);
+  box-shadow: inset 2px 0 0 #db143c;
+  transform: translateY(calc(var(--at) * 42px));
+  transition: transform 420ms var(--spring);
+}
+
+.btn-primary:active:not(:disabled),
+.btn-gradient:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.session {
+  animation: session-in 420ms var(--ease);
+}
+@keyframes session-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@media (max-width: 1000px) {
+  .deck-cols {
+    grid-template-columns: 1fr;
+  }
+  .connect-card {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}

@@ -11,6 +11,8 @@
   --radius-xl: 22px;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Passa um pouco do ponto e volta: só para peças que se deslocam. */
+  --spring: cubic-bezier(0.3, 1.45, 0.5, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-fast: 140ms;
   --dur: 220ms;
@@ -19,8 +21,6 @@
   --sidebar-w: 236px;
 
   --brand-grad: linear-gradient(135deg, #e8204a 0%, #db143c 50%, #b80f31 100%);
-  /* Degradê de destaque do site: só em títulos e números grandes. */
-  --brand-grad-text: linear-gradient(135deg, #eb2d53, #f45925, #db143c);
   --brand-grad-soft: linear-gradient(135deg, rgba(219, 20, 60, 0.15), rgba(244, 89, 37, 0.09));
 
   --red: #e5484d;
@@ -60,6 +60,10 @@
   --shadow-lg: 0 8px 20px rgba(13, 13, 13, 0.08), 0 30px 70px rgba(13, 13, 13, 0.16);
   --overlay: rgba(5, 5, 5, 0.45);
   --stage: #050505;
+  --deck: #ffffff;
+  --deck-shadow: 0 1px 0 #fff inset, 0 24px 60px -30px rgba(13, 13, 13, 0.28);
+  --bar: #1b1b1e;
+  --track: #c9c9ce;
   --skeleton: linear-gradient(90deg, #ececed 0%, #f6f6f7 50%, #ececed 100%);
   color-scheme: light;
 }
@@ -95,6 +99,10 @@
   --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.4), 0 30px 80px rgba(0, 0, 0, 0.5);
   --overlay: rgba(0, 0, 0, 0.68);
   --stage: #030303;
+  --deck: linear-gradient(180deg, #171717, #0e0e0e);
+  --deck-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 30px 70px -30px #000;
+  --bar: #3a3a3a;
+  --track: #3b3b3b;
   --skeleton: linear-gradient(90deg, #171717 0%, #222222 50%, #171717 100%);
   color-scheme: dark;
 }
