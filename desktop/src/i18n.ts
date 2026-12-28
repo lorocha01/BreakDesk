@@ -19,6 +19,8 @@ export const t = {
     retry: 'Tentar novamente',
     latency: (ms: number) => `${ms} ms`,
     serverUnreachable: 'Servidor indisponível',
+    serverIncompatible:
+      'O servidor deste endereço é o do Nexo, a versão antiga, e não aceita o BreakDesk. No computador servidor, desinstale o Nexo e abra o "Servidor BreakDesk".',
     serverFound: 'Servidor BreakDesk encontrado na rede',
     serverUnreachablePublicHint: 'Não foi possível falar com o servidor público. Verifique a conexão com a internet; o BreakDesk tenta de novo sozinho.',
     serverUnreachableHint: 'Procurando o servidor BreakDesk na rede… Abra o "Servidor BreakDesk" (atalho na Área de Trabalho) no computador escolhido como servidor, ou informe o endereço em Configurações → Geral.',

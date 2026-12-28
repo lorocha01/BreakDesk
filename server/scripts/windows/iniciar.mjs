@@ -4,6 +4,7 @@
 // - Mostra os endereços que os apps devem usar em Configurações → Geral → Servidor.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -44,6 +45,15 @@ if (publicUrl) {
   process.env.TRUST_PROXY ??= '127.0.0.1';
 }
 
+/** Confere antes de abrir o banco: a mensagem do sistema (EADDRINUSE) não diz o que fazer. */
+function portBusy(p) {
+  return new Promise((resolve) => {
+    const s = createServer();
+    s.once('error', (e) => resolve(e.code === 'EADDRINUSE'));
+    s.listen(p, '0.0.0.0', () => s.close(() => resolve(false)));
+  });
+}
+
 const ips = Object.values(networkInterfaces())
   .flat()
   .filter((i) => i && i.family === 'IPv4' && !i.internal)
@@ -52,6 +62,12 @@ const ips = Object.values(networkInterfaces())
 console.log('');
 console.log('  ███ Servidor BreakDesk ███');
 console.log('');
+if (await portBusy(port)) {
+  console.log(`  ERRO: a porta ${port} já está em uso por outro programa neste computador.`);
+  console.log('  - Se o "Servidor BreakDesk" já estiver aberto em outra janela, use aquela.');
+  console.log('  - Se o "Servidor Nexo" (versão antiga) estiver aberto, feche-o e desinstale o Nexo.');
+  process.exit(1);
+}
 await import(pathToFileURL(path.join(here, 'dist', 'index.js')).href);
 console.log(`  Servidor rodando na porta ${port}. Deixe esta janela aberta.`);
 console.log('');

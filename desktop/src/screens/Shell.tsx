@@ -82,8 +82,14 @@ export function Shell() {
             <div>
               <strong>{t.status.serverUnreachable}</strong>
               <span>
-                {serverError !== t.status.serverUnreachable ? `${serverError} · ` : ''}
-                {(isPublicServer(useApp.getState().settings.serverUrl) ? t.status.serverUnreachablePublicHint : t.status.serverUnreachableHint)}
+                {serverError === t.status.serverIncompatible ? (
+                  serverError
+                ) : (
+                  <>
+                    {serverError !== t.status.serverUnreachable ? `${serverError} · ` : ''}
+                    {isPublicServer(useApp.getState().settings.serverUrl) ? t.status.serverUnreachablePublicHint : t.status.serverUnreachableHint}
+                  </>
+                )}
               </span>
             </div>
             <button className="btn btn-secondary btn-sm" onClick={() => controller.retry()} data-testid="retry-server">

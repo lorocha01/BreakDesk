@@ -72,6 +72,17 @@ FunctionEnd
 
 Section "BreakDesk (aplicativo)" SecApp
   SectionIn RO
+  ; O Nexo é o nome antigo deste programa. O servidor dele ocupa a mesma porta (8080) e recusa
+  ; os aplicativos BreakDesk ("Assinatura inválida").
+  ${If} ${FileExists} "$PROGRAMFILES64\Nexo\Desinstalar.exe"
+    MessageBox MB_YESNO|MB_ICONQUESTION "O Nexo, versão antiga do BreakDesk, ainda está neste computador e impede o BreakDesk de conectar.$\r$\n$\r$\nRemover o Nexo agora?" /SD IDYES IDNO nexo_fica
+    DetailPrint "Removendo o Nexo..."
+    ; _?= faz o desinstalador rodar no lugar, para a instalação esperar ele terminar.
+    ExecWait '"$PROGRAMFILES64\Nexo\Desinstalar.exe" /S _?=$PROGRAMFILES64\Nexo'
+    Delete "$PROGRAMFILES64\Nexo\Desinstalar.exe"
+    RMDir "$PROGRAMFILES64\Nexo"
+    nexo_fica:
+  ${EndIf}
   ; Fecha uma versão aberta para poder substituir os arquivos.
   nsExec::Exec 'taskkill /IM BreakDesk.exe /F'
   SetOutPath "$INSTDIR"

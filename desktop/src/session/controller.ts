@@ -34,8 +34,16 @@ class Controller {
       (m) => platform.sign(m),
     );
     this.sig = new Signaling(async () => {
-      const token = await this.api.deviceToken();
-      return wsUrlFrom(this.serverUrl(), token);
+      try {
+        const token = await this.api.deviceToken();
+        return wsUrlFrom(this.serverUrl(), token);
+      } catch (e) {
+        // Registrou, mas não autentica: diz o motivo em vez de ficar só "Offline".
+        const code = e instanceof ApiError ? e.code : '';
+        const down = e instanceof ApiError && e.status === 0;
+        setApp({ serverError: code === 'INVALID_SIGNATURE' ? t.status.serverIncompatible : down ? t.status.serverUnreachable : (e as Error).message });
+        throw e;
+      }
     });
     this.host = new HostController(platform, (m) => this.send(m));
     this.sig.on('state', (state) => {
