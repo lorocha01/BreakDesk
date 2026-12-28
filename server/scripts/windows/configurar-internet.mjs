@@ -48,6 +48,7 @@ if (sub.toLowerCase() === 'desligar') {
   delete cfg.publicDomain;
   delete cfg.duckdnsToken;
   delete cfg.httpsPort;
+  cfg.internetSkipped = true;
   writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
   say();
   say('Acesso pela internet desligado. Feche e abra o "Servidor BreakDesk" para aplicar.');
@@ -66,6 +67,7 @@ if (!/^[0-9a-f-]{30,40}$/i.test(token) || !(httpsPort > 0 && httpsPort < 65536))
   process.exit(1);
 }
 
+delete cfg.internetSkipped;
 const next = { ...cfg, publicDomain: `${sub}.duckdns.org`, duckdnsToken: token, httpsPort };
 say();
 say('Testando o DuckDNS...');

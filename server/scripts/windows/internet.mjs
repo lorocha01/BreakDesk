@@ -18,6 +18,10 @@ const DUCKDNS = process.env.BREAKDESK_DUCKDNS_URL || 'https://www.duckdns.org/up
 const ACME_DIRECTORY = process.env.BREAKDESK_ACME_DIRECTORY || '';
 const DNS_WAIT_MS = Number(process.env.BREAKDESK_ACME_DNS_WAIT_MS || 45_000);
 const RENEW_BEFORE_DAYS = 30;
+// O servidor abre junto com o Windows, muitas vezes antes de a rede voltar: insiste, com espera
+// crescente para não esbarrar no limite de tentativas do Let's Encrypt.
+const RETRY_MIN = [0.5, 1, 2, 5, 15, 30, 60];
+const MINUTE = Number(process.env.BREAKDESK_TEST_MINUTE_MS || 60_000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function publicUrlOf(cfg) {
@@ -185,12 +189,29 @@ export async function startInternet({ cfg, dataDir, localPort, onPublicIp = () =
       return null;
     }
   };
-  const ip = await tick();
+  let ip = await tick();
+  for (let i = 0; !ip && i < 3; i++) {
+    await sleep(MINUTE / 4);
+    ip = await tick();
+  }
   if (ip) log(`Endereço ${cfg.publicDomain} -> ${ip}`);
   setInterval(tick, 5 * 60_000).unref();
 
-  const creds = await ensureCertificate(cfg, dataDir, log);
-  const server = await startProxy(creds, httpsPort, localPort, log);
+  let creds = null;
+  for (let i = 0; !creds; i++) {
+    try {
+      creds = await ensureCertificate(cfg, dataDir, log);
+    } catch (e) {
+      const min = RETRY_MIN[Math.min(i, RETRY_MIN.length - 1)];
+      log(`Certificado HTTPS: ${e.message}`);
+      log(`Nova tentativa em ${min < 1 ? '30 s' : `${min} min`}. A rede local continua funcionando.`);
+      await sleep(min * MINUTE);
+    }
+  }
+  const server = await startProxy(creds, httpsPort, localPort, log).catch((e) => {
+    if (e.code !== 'EADDRINUSE') throw e;
+    throw new Error(`a porta ${httpsPort} já está em uso por outro programa. Rode "Configurar acesso pela internet" e escolha outra, como 8443`);
+  });
 
   // Renovação automática: confere a cada 12 h e troca o certificado sem derrubar conexões.
   setInterval(async () => {

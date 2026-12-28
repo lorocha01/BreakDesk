@@ -8,7 +8,8 @@ import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { publicUrlOf, startInternet } from './internet.mjs';
+import { createInterface } from 'node:readline';
+import { duckdns, publicUrlOf, startInternet } from './internet.mjs';
 import { startRelay } from './relay.mjs';
 import { explain, openPorts } from './upnp.mjs';
 
@@ -95,6 +96,43 @@ if (publicUrl) console.log('  Pela internet (de qualquer lugar): ' + publicUrl);
 console.log('');
 console.log('  Para parar: feche esta janela ou pressione Ctrl+C.');
 console.log('');
+
+// Instalador com endereço definido (BREAKDESK_DUCKDNS_SUB em build.sh): falta só o token, que é
+// segredo e por isso não vai no instalador. Pergunta uma vez, com o servidor já no ar na rede local.
+const RESTART = 75; // "Iniciar servidor BreakDesk.bat" abre o servidor de novo com este código
+const presetFile = path.join(here, 'endereco.json');
+if (!publicUrl && !cfg.internetSkipped && existsSync(presetFile) && (process.stdin.isTTY || process.env.BREAKDESK_ASK_STDIN)) {
+  const publicDomain = `${JSON.parse(readFileSync(presetFile, 'utf8')).duckdns}.duckdns.org`;
+  console.log('  ================ ACESSO PELA INTERNET ================');
+  console.log(`  Falta só o token do DuckDNS para ligar https://${publicDomain}`);
+  console.log('  Ele está em https://www.duckdns.org, depois de entrar na sua conta.');
+  console.log('  Cole o token e aperte Enter (ou só Enter para usar apenas na rede local).');
+  console.log('');
+  const ask = () => process.stdout.write('  Token: ');
+  const rl = createInterface({ input: process.stdin, terminal: false });
+  ask();
+  rl.on('line', async (line) => {
+    const duckdnsToken = line.trim();
+    // Apaga a linha digitada: o token não fica na tela (nem em prints).
+    if (process.stdout.isTTY) process.stdout.write('\x1b[1A\x1b[2K');
+    if (!duckdnsToken) {
+      writeFileSync(cfgFile, JSON.stringify({ ...cfg, internetSkipped: true }, null, 2));
+      console.log('  Certo, só na rede local. Para ligar depois: menu Iniciar > "Configurar acesso pela internet".');
+      return rl.close();
+    }
+    try {
+      if (!/^[0-9a-f-]{30,40}$/i.test(duckdnsToken)) throw new Error('isso não parece um token do DuckDNS');
+      await duckdns({ publicDomain, duckdnsToken }, { ip: '' });
+    } catch (e) {
+      const why = e.message === 'fetch failed' || e.name === 'TimeoutError' ? 'sem resposta do DuckDNS (confira a internet)' : e.message;
+      console.log(`  Não deu certo: ${why}. Tente de novo.`);
+      return ask();
+    }
+    writeFileSync(cfgFile, JSON.stringify({ ...cfg, publicDomain, duckdnsToken }, null, 2));
+    console.log('  Token aceito. Reabrindo o servidor com o acesso pela internet...');
+    process.exit(RESTART);
+  });
+}
 
 if (publicUrl) {
   const log = (m) => console.log('  [internet] ' + m);

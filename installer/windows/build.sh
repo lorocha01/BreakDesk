@@ -5,6 +5,8 @@
 #   SKIP_APP_BUILD=1 installer/windows/build.sh   # reaproveita o BreakDesk.exe já compilado
 #   BREAKDESK_SERVER=https://remoto.empresa.com.br installer/windows/build.sh
 #                                   # app já sai usando o servidor público (rendezvous) da internet
+#   BREAKDESK_DUCKDNS_SUB=minhaempresa installer/windows/build.sh
+#                                   # servidor já vem com minhaempresa.duckdns.org (o token não vai junto)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HERE="$ROOT/installer/windows"
@@ -36,6 +38,8 @@ cp -r "$ROOT/server/dist" "$ROOT/server/migrations" "$ROOT/server/package.json" 
 W="$ROOT/server/scripts/windows"
 cp "$REL/breakdesk-relay.exe" "$STAGE/server/"
 cp "$W/iniciar.mjs" "$W/internet.mjs" "$W/relay.mjs" "$W/upnp.mjs" "$W/configurar-internet.mjs" "$W/Iniciar servidor BreakDesk.bat" "$W/Configurar acesso pela internet.bat" "$STAGE/server/"
+# Endereço do servidor pronto para usar: o servidor só pergunta o token na primeira vez.
+[ -z "${BREAKDESK_DUCKDNS_SUB:-}" ] || printf '{"duckdns":"%s"}\n' "$BREAKDESK_DUCKDNS_SUB" > "$STAGE/server/endereco.json"
 (cd "$STAGE/server" && npm ci --omit=dev --os=win32 --cpu=x64 --silent && rm -f package-lock.json)
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/breakdesk-installer"; mkdir -p "$CACHE"
 [ -f "$CACHE/node-$NODE_VER.exe" ] || {
