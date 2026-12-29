@@ -863,7 +863,8 @@ pub fn run() {
                 Ok(end) => *app.state::<AppState>().end_item.lock() = Some(end),
                 Err(e) => tracing::warn!("tray unavailable: {e}"),
             }
-            let minimized = std::env::args().any(|a| a == "--minimized");
+            let updated = update::opens_hidden(&app.state::<AppState>().store);
+            let minimized = updated || std::env::args().any(|a| a == "--minimized");
             if !minimized {
                 show_main(app.handle());
             }

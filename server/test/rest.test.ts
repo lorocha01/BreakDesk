@@ -23,6 +23,13 @@ describe('saúde e cabeçalhos', () => {
     expect(r.headers.get('x-frame-options')).toBe('DENY');
   });
 
+  it('sessões abertas só são informadas ao próprio PC', async () => {
+    const here = await api(srv.base, 'GET', '/local/sessions');
+    expect(here.body).toEqual({ sessions: 0 });
+    const outside = await fetch(`${srv.base}/local/sessions`, { headers: { 'x-forwarded-for': '203.0.113.9' } });
+    expect(outside.status).toBe(404);
+  });
+
   it('CORS permite origem do Tauri e recusa desconhecida', async () => {
     const ok = await fetch(`${srv.base}/healthz`, { headers: { origin: 'tauri://localhost' } });
     expect(ok.headers.get('access-control-allow-origin')).toBe('tauri://localhost');

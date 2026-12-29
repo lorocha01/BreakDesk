@@ -10,6 +10,7 @@ import { accountRoutes } from './routes/account.js';
 import { adminRoutes } from './routes/admin.js';
 import { deviceRoutes } from './routes/devices.js';
 import { startRetention } from './retention.js';
+import { isSameMachine } from './net.js';
 import { SignalingHub } from './signaling.js';
 import { Tokens } from './tokens.js';
 
@@ -78,6 +79,12 @@ export async function buildApp(cfg: Config, db: Db = createDb(cfg.databaseUrl), 
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'NOT_FOUND', message: 'Rota não encontrada.' }));
 
   app.get('/healthz', async () => ({ ok: true }));
+  // Para o BreakDesk deste mesmo PC só se atualizar (e reiniciar o servidor) sem ninguém conectado.
+  app.get('/local/sessions', async (req, reply) =>
+    isSameMachine(req.raw)
+      ? { sessions: hub.sessionCount }
+      : reply.code(404).send({ error: 'NOT_FOUND', message: 'Rota não encontrada.' }),
+  );
   await app.register(
     async (api) => {
       await deviceRoutes(api, ctx);

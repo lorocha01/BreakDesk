@@ -252,6 +252,32 @@ async function run() {
       };
     });
 
+    // Atualização automática: baixa, instala sem clique e espera se o servidor deste PC estiver em uso.
+    const updates = () =>
+      page.evaluate(async () => {
+        const { platform } = await import('/src/platform/index.ts');
+        const { checkForUpdate, autoInstall } = await import('/src/session/updater.ts');
+        const { getApp, setApp } = await import('/src/store/app.ts');
+        const calls = [];
+        let free = false;
+        platform.checkUpdate = async () => ({ available: true, version: '99.0.0', download: async () => {}, install: async (auto) => (calls.push(auto), free) });
+        localStorage.removeItem('breakdesk.update.tried');
+        await checkForUpdate();
+        await new Promise((r) => setTimeout(r, 50));
+        const out = [];
+        for (const f of [false, true]) {
+          free = f;
+          await autoInstall();
+          out.push(getApp().update.phase);
+        }
+        setApp((s) => ({ update: { ...s.update, phase: 'ready' } }));
+        await autoInstall(); // a mesma versão não fica tentando
+        setApp({ update: null });
+        return `${out} ${calls}`;
+      });
+    const idle = await updates();
+    check(idle === 'ready,installing true,true', `update installs by itself when idle (${idle})`);
+
     await page.fill('[data-testid=remote-id-input]', hostId);
     await page.click('[data-testid=connect-button]');
 
@@ -297,6 +323,9 @@ async function run() {
       check(rec.some((m) => m.t === 'kd' && m.code === 'KeyA') && rec.some((m) => m.t === 'ku' && m.code === 'KeyA'), 'key down/up');
       check(rec.some((m) => m.t === 'kd' && m.code === 'ControlLeft'), 'modifier keys');
       check(rec.some((m) => m.t === 'wh' && m.dy > 0), 'wheel');
+
+      const during = await updates();
+      check(during === 'ready,ready ', `never during a session (${during})`);
 
       // atalhos do Windows: a captura (simulada) manda a tecla ao host e segue o foco da tela
       const cap = await page.evaluate(() => window.__cap && window.__cap.on);

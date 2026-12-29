@@ -35,8 +35,11 @@ export interface UpdateInfo {
   notes?: string;
   /** Baixa e confere a assinatura; `onProgress` de 0 a 1. */
   download?: (onProgress: (p: number) => void) => Promise<void>;
-  /** Começa a instalar; o instalador fecha e reabre o app. Falha se o usuário recusar a permissão. */
-  install?: () => Promise<void>;
+  /**
+   * Começa a instalar; o instalador fecha e reabre o app. Falha se o usuário recusar a permissão.
+   * `auto`: ninguém pediu. Devolve false se há gente usando o servidor deste PC, e nunca pede permissão.
+   */
+  install?: (auto: boolean) => Promise<boolean>;
 }
 
 export interface HostStartArgs {

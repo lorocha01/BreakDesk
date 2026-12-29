@@ -116,6 +116,12 @@ export class SignalingHub {
   private wss: WebSocketServer;
   private conns = new Map<string, Conn>();
   private sessions = new Map<string, Session>();
+
+  /** Sessões abertas ou pedidas: a atualização do servidor espera elas terminarem. */
+  get sessionCount(): number {
+    return this.sessions.size;
+  }
+
   private connects: SlidingWindowLimiter;
   private connectsByIp: SlidingWindowLimiter;
   private audits: SlidingWindowLimiter;

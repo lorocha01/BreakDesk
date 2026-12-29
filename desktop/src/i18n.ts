@@ -447,7 +447,7 @@ export const t = {
     autoUpdate: 'Atualizar automaticamente',
     checkUpdates: 'Verificar atualizações',
     upToDate: 'Você está usando a versão mais recente.',
-    autoUpdateHint: 'Baixa as versões novas em segundo plano e avisa quando estiverem prontas.',
+    autoUpdateHint: 'Procura versões novas a cada 5 minutos e instala sozinho quando ninguém está usando. Nunca durante uma sessão.',
     updaterUnavailable: 'Não foi possível verificar agora. Confira a internet e tente de novo.',
     version: 'Versão',
     platform: 'Plataforma',

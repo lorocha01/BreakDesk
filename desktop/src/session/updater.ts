@@ -1,18 +1,60 @@
-// Atualização automática: procura, baixa em segundo plano e avisa quando está pronta.
-// Instalar é sempre um clique e nunca durante uma sessão.
+// Atualização automática: procura, baixa em segundo plano e instala sozinha quando ninguém está usando
+// o BreakDesk. Nunca durante uma sessão. Sem o serviço do Windows, instalar continua sendo um clique.
 import { t } from '../i18n';
 import { platform } from '../platform';
 import type { UpdateInfo } from '../platform/types';
 import { getApp, notify, setApp, toast } from '../store/app';
 
 const FIRST_CHECK_MS = 15_000;
-const EVERY_MS = 30 * 60_000;
+const EVERY_MS = 5 * 60_000;
+const INSTALL_CHECK_MS = 20_000;
+/** Tempo sem ninguém mexer na janela para atualizar sozinho. */
+const UNTOUCHED_MS = 60_000;
+/** Uma versão que não instalou só é tentada de novo depois disso. */
+const RETRY_MS = 6 * 3_600_000;
+const TRIED_KEY = 'breakdesk.update.tried';
 const INSTALL_MS = 180_000;
 
 let info: UpdateInfo | null = null;
 let busy = false;
 
 const inSession = () => !!getApp().host || !!getApp().viewer;
+
+let touchedAt = 0;
+
+const inUse = () => {
+  const s = getApp();
+  return inSession() || !!s.outgoing || !!s.comeback || s.incoming.length > 0 || (document.hasFocus() && Date.now() - touchedAt < UNTOUCHED_MS);
+};
+
+function triedLately(version: string): boolean {
+  try {
+    const t = JSON.parse(localStorage.getItem(TRIED_KEY) ?? 'null') as { version: string; at: number } | null;
+    return t?.version === version && Date.now() - t.at < RETRY_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** Instala sozinho a versão já baixada, se ninguém estiver usando. */
+export async function autoInstall(): Promise<void> {
+  const u = getApp().update;
+  if (u?.phase !== 'ready' || !info?.install || !getApp().settings.autoUpdate || inUse() || triedLately(u.version)) return;
+  setApp({ update: { ...u, phase: 'installing' } });
+  // Gravado antes: o instalador fecha o app a qualquer momento.
+  localStorage.setItem(TRIED_KEY, JSON.stringify({ version: u.version, at: Date.now() }));
+  const ready = () => setApp({ update: { ...u, phase: 'ready' } });
+  try {
+    if (await info.install(true)) setTimeout(ready, INSTALL_MS);
+    else {
+      localStorage.removeItem(TRIED_KEY); // servidor em uso: tenta de novo daqui a pouco
+      ready();
+    }
+  } catch (e) {
+    platform.log?.('info', `atualização automática ${u.version}: ${String(e)}`);
+    ready();
+  }
+}
 
 /** Devolve a versão nova encontrada, ou null. Lança erro se não conseguir consultar. */
 export async function checkForUpdate(): Promise<string | null> {
@@ -48,7 +90,7 @@ export async function installUpdate(): Promise<void> {
   if (inSession()) return toast('warning', t.update.inSession);
   setApp({ update: { ...u, phase: 'installing' } });
   try {
-    await info.install();
+    await info.install(false);
     // O instalador fecha o app. Se ele continuar aberto, algo impediu a instalação.
     setTimeout(() => failed('o instalador não terminou', t.update.failed), INSTALL_MS);
   } catch (e) {
@@ -69,4 +111,6 @@ export function startAutoUpdate(): void {
   };
   setTimeout(tick, FIRST_CHECK_MS);
   setInterval(tick, EVERY_MS);
+  for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(e, () => (touchedAt = Date.now()), { passive: true });
+  setInterval(() => void autoInstall(), INSTALL_CHECK_MS);
 }

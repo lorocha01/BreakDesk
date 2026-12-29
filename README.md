@@ -104,8 +104,9 @@ A URL do servidor também pode ser alterada em **Configurações → Geral**.
 
 ## Publicar uma versão
 
-Os aplicativos procuram versões novas em GitHub Releases a cada 30 minutos, baixam em segundo plano e
-oferecem "Atualizar agora". Para publicar: suba a versão em `desktop/package.json`,
+Os aplicativos procuram versões novas em GitHub Releases a cada 5 minutos, baixam em segundo plano e
+instalam sozinhos quando ninguém está usando (nunca durante uma sessão; o PC do servidor espera as sessões dos
+outros). Sem o serviço do Windows, oferecem "Atualizar agora". Para publicar: suba a versão em `desktop/package.json`,
 `desktop/src-tauri/tauri.conf.json` e `Cargo.toml` e envie a tag `vX.Y.Z`; o workflow `release.yml` gera,
 assina e publica. Precisa do segredo `TAURI_SIGNING_PRIVATE_KEY` no repositório (Settings → Secrets and
 variables → Actions). Sem essa chave não há como atualizar os PCs já instalados: guarde uma cópia.

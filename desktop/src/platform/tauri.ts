@@ -120,7 +120,7 @@ export const tauriPlatform: Platform = {
         progress.onmessage = onProgress;
         return invoke('update_download', { progress });
       },
-      install: () => invoke('update_install'),
+      install: (auto) => invoke('update_install', { auto }),
     };
   },
   notify(title, body) {
