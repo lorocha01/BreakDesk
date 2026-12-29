@@ -29,20 +29,26 @@ key = rf'HKLM\SOFTWARE\Policies\{key}\URLBlocklist'
 def title():
     b = ctypes.create_unicode_buffer(256); u32.GetWindowTextW(u32.GetForegroundWindow(), b, 256); return b.value
 def tell():
-    t = time.time()
-    if how == 'refresh': r = ctypes.windll.userenv.RefreshPolicyEx(True, 1)
-    elif how == 'refresh0': r = ctypes.windll.userenv.RefreshPolicyEx(True, 0)
-    else: r = None
-    print(f'avisou {how}: {r} em {time.time()-t:.2f}s')
+    for n in range(2 if how.endswith('2x') else 1):
+        if n: time.sleep(4)
+        ctypes.windll.userenv.RefreshPolicyEx(True, 1)
+    print('avisou')
 go('antes', f'{exe} --no-first-run https://example.net/x', False)
 def until(blocked, label):
     t0 = time.time()
-    for n in range(12):
+    for n in range(24):
         subprocess.run(f'start "" {exe} --no-first-run https://www.example.com/{label}{n}', shell=True); time.sleep(3)
         t = title(); print(f'  {label}{n} {time.time()-t0:.0f}s {t!r}'); sys.stdout.flush()
         if ('Example Domain' not in t) == blocked: return print(f'=== {exe} {how} {label}: valeu em {time.time()-t0:.0f}s')
     print(f'=== {exe} {how} {label}: NAO valeu')
-subprocess.run(['reg', 'add', key, '/v', '1', '/d', 'example.com', '/f']); tell(); until(True, 'bloquear'); shot('b')
-subprocess.run(['reg', 'delete', key.rsplit(chr(92), 1)[0], '/f']); tell(); until(False, 'liberar')
-subprocess.run(['reg', 'add', key, '/v', '1', '/d', 'example.com', '/f']); tell(); time.sleep(20)
-subprocess.run(['reg', 'query', key])
+def put(n, d): subprocess.run(['reg', 'add', key, '/v', n, '/d', d, '/f'])
+def drop(n): subprocess.run(['reg', 'delete', key, '/v', n, '/f'])
+if how.startswith('dois'): put('2', 'outro.example.net')
+put('1', 'example.com'); tell(); until(True, 'bloquear')
+if how.startswith('chave'): subprocess.run(['reg', 'delete', key.rsplit(chr(92), 1)[0], '/f'])
+else: drop('1')
+tell(); until(False, 'liberar')
+if not how.startswith('chave'):
+    put('1', 'example.com'); tell(); until(True, 'bloquear-de-novo')
+    drop('1'); tell(); until(False, 'liberar-de-novo')
+shot('fim')

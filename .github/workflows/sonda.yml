@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         navegador: [chrome, msedge]
-        politica: [refresh, refresh0, nada]
+        politica: [valor, valor2x, dois, chave]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
