@@ -52,7 +52,8 @@ Conferir 'a tela de login se registra no servidor' (Esperar 30 { (Get-Content $l
 schtasks /End /TN ProvaLogin | Out-Null
 schtasks /Delete /F /TN ProvaLogin | Out-Null
 
-# Atualização: reinstala como SYSTEM, do jeito que o serviço faz, e confere quem volta aberto.
+# Atualização: o instalador comum como SYSTEM, do jeito que o serviço faz, e confere quem volta aberto.
+$instalador = (Get-ChildItem baixado\BreakDesk-Setup-[0-9]*.exe)[0].FullName
 $sessao = (Get-Process -Id $PID).SessionId
 schtasks /Create /F /TN ProvaAtualiza /SC ONCE /ST 00:00 /RU SYSTEM /TR "cmd /c echo $sessao >`"$dados\reabrir.json`" & `"$instalador`" /S /UPDATE /SERVICE" | Out-Null
 $antes = Get-Date

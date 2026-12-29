@@ -136,7 +136,8 @@ SectionEnd
 Section ${SERVER_OPT} "Servidor BreakDesk (apenas 1 computador da rede)" SecServer
   ; Fecha a janela do servidor em uso (senão ela fica aberta, parada, e segura os arquivos).
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter \"Name=$\'cmd.exe$\'\" | Where-Object { $$_.CommandLine -like \"*Iniciar servidor BreakDesk*\" } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"'
-  nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
+  ; Pelo CIM: o instalador é de 32 bits, e nele o Get-Process não mostra o caminho de programas de 64.
+  nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like \"$INSTDIR\Servidor\*\" } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; Start-Sleep -Milliseconds 700"'
   nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
   SetOutPath "$INSTDIR\Servidor"
   File /r "staging\server\*.*"
@@ -213,7 +214,7 @@ Section "Uninstall"
   nsExec::Exec '"$INSTDIR\BreakDeskService.exe" uninstall'
   nsExec::Exec 'taskkill /IM BreakDeskService.exe /F'
   nsExec::Exec 'taskkill /IM BreakDesk.exe /F'
-  nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
+  nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like \"$INSTDIR\Servidor\*\" } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; Start-Sleep -Milliseconds 700"'
   nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
   DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "BreakDesk"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BreakDesk"
