@@ -910,6 +910,7 @@ pub fn run() {
             service::usage_tracking,
             service::usage_report,
             service::usage_track,
+            service::blocked_sites,
             update::update_check,
             update::update_download,
             update::update_install,

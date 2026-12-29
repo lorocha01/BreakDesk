@@ -140,6 +140,10 @@ async function fakeHost(page, server, opts) {
             const answer = answerUsage(m, opts);
             if (answer) control.send(JSON.stringify(answer));
           }
+          if (m.t === 'blocked_sites' && opts.blocked) {
+            opts.blocked = [...opts.blocked.filter((s) => !(m.allow ?? []).includes(s) && !(m.block ?? []).includes(s)), ...(m.block ?? [])].sort();
+            control.send(JSON.stringify({ t: 'blocked_sites', sites: opts.blocked }));
+          }
           if (m.t === 'restart') {
             // Como o computador de verdade: entrega o bilhete, some e volta aceitando só ele.
             opts.password = 'bilhete-de-volta';

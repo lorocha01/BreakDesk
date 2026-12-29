@@ -204,6 +204,15 @@ pub enum ControlIn {
     /// The same for the sites, a separate choice.
     #[serde(rename = "track_sites")]
     TrackSites { on: bool },
+    /// Changes the sites this computer does not open; empty, only asks. The host answers
+    /// `blocked_sites`. Also only for whoever proved the permanent password.
+    #[serde(rename = "blocked_sites")]
+    BlockedSites {
+        #[serde(default)]
+        block: Vec<String>,
+        #[serde(default)]
+        allow: Vec<String>,
+    },
     #[serde(rename = "ping")]
     Ping {
         id: serde_json::Value,
@@ -306,6 +315,14 @@ pub enum ControlOut {
         report: Option<UsageReport>,
         /// `"password"` (this session was not opened with the permanent password) or
         /// `"unavailable"`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    #[serde(rename = "blocked_sites")]
+    BlockedSites {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sites: Option<Vec<String>>,
+        /// As in `usage`.
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },

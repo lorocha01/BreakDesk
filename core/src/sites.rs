@@ -22,6 +22,16 @@ impl Browser {
         }
     }
 
+    /// How this browser writes, in its own list, "this site and everything inside it".
+    pub fn rule_for(self, site: &str) -> String {
+        let number = site.parse::<std::net::Ipv4Addr>().is_ok();
+        match self {
+            Self::Chrome | Self::Edge => site.into(),
+            Self::Firefox if number => format!("*://{site}/*"),
+            Self::Firefox => format!("*://*.{site}/*"),
+        }
+    }
+
     /// Whether the name of the window says that it is an ordinary one. The mark of a private
     /// window is told by its place, because the words change with the language; a name that is not
     /// recognized counts as private.
@@ -46,6 +56,21 @@ impl Browser {
             Self::Firefox => after("mozilla firefox") == Some(""),
         }
     }
+}
+
+/// Address to block, with everything inside it. `None` if it is not a site, or if it would take
+/// half of the internet with it ("com.br").
+pub fn to_block(text: &str) -> Option<String> {
+    const SHARED: [&str; 14] = [
+        "com", "net", "org", "gov", "edu", "mil", "co", "ac", "or", "ne", "go", "ind", "adv",
+        "blog",
+    ];
+    let site = site_of(text).filter(|s| s.is_ascii())?;
+    let shared = match site.split_once('.') {
+        Some((first, last)) => last.len() == 2 && SHARED.contains(&first),
+        None => true,
+    };
+    (!shared).then_some(site)
 }
 
 /// Main address of what the address bar shows; `None` for the browser's own pages, files and
@@ -153,6 +178,27 @@ mod tests {
         ] {
             assert_eq!(site_of(shown), None, "{shown}");
         }
+    }
+
+    #[test]
+    fn blocks_sites_and_never_a_whole_country() {
+        for (text, site) in [
+            ("https://www.YouTube.com/watch?v=1", Some("youtube.com")),
+            ("g1.globo.com", Some("g1.globo.com")),
+            ("192.168.0.10", Some("192.168.0.10")),
+            ("t.co", Some("t.co")),
+            ("com.br", None),
+            ("www.gov.br", None),
+            ("com", None),
+            ("*", None),
+            ("ação.com.br", None),
+            ("a.com b.com", None),
+        ] {
+            assert_eq!(to_block(text).as_deref(), site, "{text}");
+        }
+        assert_eq!(Browser::Edge.rule_for("a.com"), "a.com");
+        assert_eq!(Browser::Firefox.rule_for("a.com"), "*://*.a.com/*");
+        assert_eq!(Browser::Firefox.rule_for("10.0.0.1"), "*://10.0.0.1/*");
     }
 
     #[test]

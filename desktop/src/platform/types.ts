@@ -120,6 +120,8 @@ export interface Platform {
     tracking(): Promise<{ usage: boolean; sites: boolean } | null>;
     report(until?: string): Promise<UsageReport>;
     track(track: Track): Promise<void>;
+    /** Só para ver: quem usa o computador não libera os próprios sites. */
+    blocked(): Promise<string[]>;
   };
   host: HostApi | null;
 }

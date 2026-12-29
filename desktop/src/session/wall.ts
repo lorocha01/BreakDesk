@@ -1,14 +1,14 @@
 // Monitoramento: até quatro computadores ao vivo ao mesmo tempo, em imagem pequena e sem controle.
 // Ampliar entrega a mesma conexão à tela de sessão (AppState.viewer), que controla; voltar a devolve.
 // As senhas ficam só na memória, para reconectar sozinho quando a ligação cai.
-import type { ServerMessage, SessionStartedPayload, Track } from '../net/protocol';
+import type { BlockChange, ServerMessage, SessionStartedPayload, Track } from '../net/protocol';
 import { t } from '../i18n';
 import { digitsOnly, uid } from '../lib/format';
 import { platform } from '../platform';
 import { emptySlots, getApp, notify, patchViewer, rememberRecent, saveSlots, setApp, WALL_FPS, type ViewerState, type WallSlot } from '../store/app';
 import { LOST } from './comeback';
 import type { controller } from './controller';
-import type { UsageAnswer, ViewerSession } from './viewer';
+import type { BlockedAnswer, UsageAnswer, ViewerSession } from './viewer';
 
 const TICK_MS = 1000;
 const RETRY_MS = 20_000;
@@ -101,6 +101,10 @@ export class Wall {
 
   usage(index: number, until?: string, track?: Track): Promise<UsageAnswer> {
     return this.links[index]!.session?.usage(until, track) ?? Promise.resolve('offline');
+  }
+
+  blockedSites(index: number, change?: BlockChange): Promise<BlockedAnswer> {
+    return this.links[index]!.session?.blockedSites(change) ?? Promise.resolve('offline');
   }
 
   // ---- ampliar ---------------------------------------------------------------

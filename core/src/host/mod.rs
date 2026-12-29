@@ -998,6 +998,7 @@ impl Inner {
             ControlIn::Usage { until } => self.send_usage(until, None).await,
             ControlIn::TrackUsage { on } => self.send_usage(None, Some(Track::Usage(on))).await,
             ControlIn::TrackSites { on } => self.send_usage(None, Some(Track::Sites(on))).await,
+            ControlIn::BlockedSites { block, allow } => self.send_blocked(block, allow).await,
             ControlIn::Monitor { index } => {
                 self.stream.monitor.store(index, Ordering::Relaxed);
             }
@@ -1096,6 +1097,36 @@ impl Inner {
             }
             Ok(Err(e)) => {
                 tracing::warn!("usage: {e:#}");
+                refuse("unavailable")
+            }
+            Err(_) => refuse("unavailable"),
+        };
+        self.send_ctl(&msg).await;
+    }
+
+    async fn send_blocked(&self, block: Vec<String>, allow: Vec<String>) {
+        let refuse = |reason: &str| ControlOut::BlockedSites {
+            sites: None,
+            reason: Some(reason.into()),
+        };
+        if !self.sees_usage.load(Ordering::SeqCst) {
+            return self.send_ctl(&refuse("password")).await;
+        }
+        let detail = json!({ "block": block, "allow": allow });
+        let changes = !(block.is_empty() && allow.is_empty());
+        let c = self.cfg.controls.clone();
+        let msg = match tokio::task::spawn_blocking(move || c.block_sites(block, allow)).await {
+            Ok(Ok(sites)) => {
+                if changes {
+                    self.audit("sites_blocked", detail);
+                }
+                ControlOut::BlockedSites {
+                    sites: Some(sites),
+                    reason: None,
+                }
+            }
+            Ok(Err(e)) => {
+                tracing::warn!("blocked sites: {e:#}");
                 refuse("unavailable")
             }
             Err(_) => refuse("unavailable"),

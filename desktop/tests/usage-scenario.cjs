@@ -6,6 +6,7 @@ const APP = 'http://localhost:1420';
 
 /**
  * Resposta do computador simulado. Roda dentro da página dele.
+ * `opts.blocked`: sites bloqueados; ausente numa versão que ainda não bloqueia.
  * `opts.sites`: ausente numa versão que ainda não registra sites.
  * `opts.usage`: 'old' não responde; 'password' recusa; true/false: registro ligado ou não.
  */
@@ -63,8 +64,8 @@ function answerUsage(m, opts) {
 
 async function usageScenario(browser, check, { fakeHost, server, out }) {
   const pcs = [
-    { name: 'RECEPCAO', usage: true, history: true, sites: false },
-    { name: 'FINANCEIRO', usage: false },
+    { name: 'RECEPCAO', usage: true, history: true, sites: false, blocked: [] },
+    { name: 'FINANCEIRO', usage: false, blocked: ['tiktok.com'] },
     { name: 'ESTOQUE', usage: 'password' },
     { name: 'VENDAS', usage: 'old' },
   ];
@@ -144,6 +145,31 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   await page.locator(at('usage-sites')).scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
   await shot('sites');
+
+  // bloqueio: pela lista de acessados, digitando, e em todos
+  const blocked = (i) => hosts[i].page.evaluate(() => window.__host.received.filter((m) => m.t === 'blocked_sites').at(-1));
+  const waitSites = (n) => page.waitForFunction((n) => document.querySelectorAll('[data-testid=blocked-site]').length === n, n);
+  await page.click(at('block-youtube.com'));
+  await page.waitForSelector(at('is-blocked-youtube.com'));
+  check((await blocked(0)).block.join() === 'youtube.com' && !(await blocked(1)), 'blocking from the list, only on that computer');
+  await page.fill(at('blocked-input'), 'com.br');
+  await page.click(at('blocked-add'));
+  check((await text('blocked-sites')).includes('não é o endereço de um site'), 'half of the internet is not a site');
+  await page.check(at('blocked-everywhere'));
+  await page.fill(at('blocked-input'), 'https://www.Google.com/search?q=x');
+  await page.keyboard.press('Enter');
+  await waitSites(2);
+  await page.waitForFunction(() => document.body.textContent.includes('Não mudou em:'));
+  const said = await page.textContent('body');
+  check((await blocked(1)).block.join() === 'google.com' && /Em 2 computadores/.test(said) && /ESTOQUE \(atualize/.test(said) && /VENDAS \(atualize/.test(said), 'on all of them, saying where it did not work');
+  check((await page.isVisible(at('is-blocked-mail.google.com'))) && (await page.isVisible(at('block-instagram.com'))), 'what is inside a blocked site shows as blocked');
+  await page.uncheck(at('blocked-everywhere'));
+  await page.locator(at('blocked-sites')).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('bloqueio');
+  await page.click(at('blocked-allow-google.com'));
+  await waitSites(1);
+  check((await blocked(0)).allow.join() === 'google.com' && (await blocked(1)).block, 'unblocking, only on that computer');
   await page.click(at('usage-day-2026-12-28'));
   check((await text('usage-off')) === '18:05' && (await text('usage-active')) !== today, 'another day: other numbers, and when it was turned off');
   await page.hover('.usage-col:nth-child(4)');
@@ -158,6 +184,8 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   await page.click('[data-testid=monitor-tab] button:nth-child(2)');
   await page.click(at('usage-pc-1'));
   await page.waitForSelector(at('usage-turn-on'));
+  await waitSites(2);
+  check((await text('blocked-sites')).includes('tiktok.com'), 'blocking does not depend on the record');
   await shot('desligado');
   await page.click(at('usage-turn-on'));
   await page.waitForSelector(at('usage-body'));

@@ -84,8 +84,17 @@ Conferir 'o aplicativo configurou o serviço' ($conf -and $conf -notmatch '"Prov
 Copy-Item "$env:APPDATA\br.com.breakdesk.app\breakdesk.log" provas -ErrorAction SilentlyContinue
 Copy-Item $log provas -ErrorAction SilentlyContinue
 
+function Bloqueados($navegador) {
+  $k = Get-Item "HKLM:\SOFTWARE\Policies\$navegador" -ErrorAction SilentlyContinue
+  if ($k) { $k.GetValueNames() | ForEach-Object { $k.GetValue($_) } }
+}
+$listas = 'Google\Chrome\URLBlocklist', 'Microsoft\Edge\URLBlocklist', 'Mozilla\Firefox\WebsiteFilter\Block'
+Conferir 'os sites bloqueados continuam depois da atualização' (-not ($listas | Where-Object { "$(Bloqueados $_)" -notmatch 'fica\.example\.com' }))
+
 Start-Process "$pasta\Desinstalar.exe" -ArgumentList '/S' -Wait
 Conferir 'a desinstalação apaga o serviço' (Esperar 30 { -not (Get-Service BreakDesk -ErrorAction SilentlyContinue) })
 Conferir 'e a chave que ele guardava' (Esperar 10 { -not (Test-Path $dados) })
+Conferir 'e libera os sites' (-not ($listas | Where-Object { "$(Bloqueados $_)" -match 'fica\.example\.com' }))
+Conferir 'menos os que a empresa bloqueou' ("$(Bloqueados $listas[0])" -match 'da-empresa')
 Get-Content provas\breakdesk.log -ErrorAction SilentlyContinue
 if ($falhas) { throw "$falhas falha(s)" }

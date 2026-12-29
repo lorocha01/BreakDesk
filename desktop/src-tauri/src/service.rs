@@ -161,3 +161,13 @@ pub async fn usage_track(state: State<'_, AppState>, sites: bool, on: bool) -> R
     state.store.audit(event, None, None, detail);
     Ok(())
 }
+
+/// Sites this computer does not open. Here they are only shown: changing them takes a session with
+/// the permanent password, or whoever is blocked would unblock themselves.
+#[tauri::command]
+pub async fn blocked_sites() -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(|| SystemControls.block_sites(vec![], vec![]))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}

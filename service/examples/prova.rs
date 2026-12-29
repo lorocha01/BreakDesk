@@ -291,7 +291,9 @@ mod windows_only {
             input.send(InputCmd::Text(command.into()));
             input.send(InputCmd::Combo(vec!["Enter".into()]));
             std::thread::sleep(Duration::from_secs(secs));
-            println!("  {command} -> {:?}", front());
+            let title = front();
+            println!("  {command} -> {title:?}");
+            title
         };
         open("chrome --no-first-run https://www.example.com/antes", 12);
         ok &= wait("sites desligados de fábrica", 1, || {
@@ -349,11 +351,68 @@ mod windows_only {
         ok &= wait("o que foi só digitado, também", 1, || {
             !d.sites.iter().any(|s| s.site.contains("digitado"))
         });
-        for b in ["chrome.exe", "msedge.exe", "firefox.exe"] {
-            let _ = std::process::Command::new("taskkill")
-                .args(["/IM", b, "/F", "/T"])
-                .output();
+        let close = || {
+            for b in ["chrome.exe", "msedge.exe", "firefox.exe"] {
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/IM", b, "/F", "/T"])
+                    .output();
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        };
+        close();
+
+        // Blocked sites. The company already had one of its own in the list of Chrome.
+        let reg = |args: &[&str]| {
+            let o = std::process::Command::new("reg").args(args).output();
+            o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default()
+        };
+        let chrome = r"HKLM\SOFTWARE\Policies\Google\Chrome\URLBlocklist";
+        let company = "da-empresa.example.net";
+        reg(&["add", chrome, "/v", "1", "/d", company, "/f"]);
+        let change = |block: &[&str], allow: &[&str]| {
+            let all = |l: &[&str]| l.iter().map(|s| s.to_string()).collect();
+            service::call(ServiceMsg::BlockSites {
+                block: all(block),
+                allow: all(allow),
+            })
+            .map(|r| r.blocked)
+        };
+        ok &= wait("recusa bloquear um país inteiro", 1, || {
+            change(&["com.br"], &[]).is_err() && change(&[], &[]).unwrap().is_empty()
+        });
+        ok &= wait("bloqueia um site", 1, || {
+            change(&["https://www.example.com/x"], &[]).unwrap() == ["example.com"]
+        });
+        println!("{}", reg(&["query", chrome]));
+        let page = "Example Domain";
+        for command in ["chrome", "chrome --incognito", "msedge", "firefox"] {
+            let title = open(&format!("{command} https://www.example.com"), 12);
+            ok &= wait(&format!("{command}: site bloqueado não abre"), 1, || {
+                !title.is_empty() && !title.contains(page)
+            });
+            let title = open(&format!("{command} https://example.org"), 12);
+            ok &= wait(&format!("{command}: os outros abrem"), 1, || {
+                title.contains(page)
+            });
         }
+        close();
+        ok &= wait("libera o site", 1, || {
+            change(&[], &["example.com"]).unwrap().is_empty()
+        });
+        for command in ["chrome", "msedge", "firefox"] {
+            let title = open(&format!("{command} https://www.example.com"), 12);
+            ok &= wait(&format!("{command}: site liberado abre"), 1, || {
+                title.contains(page)
+            });
+        }
+        close();
+        ok &= wait("o bloqueio da empresa continua lá", 1, || {
+            let left = reg(&["query", chrome]);
+            left.contains(company) && !left.contains("REG_SZ    example.com")
+        });
+        // Stays for the update and the uninstaller (see prova.ps1).
+        change(&["fica.example.com"], &[]).unwrap();
 
         // Ctrl+Alt+Del leads to a protected screen.
         let sas = ["ControlLeft", "AltLeft", "Delete"].map(String::from);

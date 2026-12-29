@@ -92,6 +92,10 @@ pub trait LocalControls: Send + Sync + 'static {
     fn track(&self, _what: Track) -> anyhow::Result<()> {
         anyhow::bail!("tempo de uso disponível só com o serviço do BreakDesk")
     }
+    /// Changes the sites this computer does not open and answers with all of them.
+    fn block_sites(&self, _block: Vec<String>, _allow: Vec<String>) -> anyhow::Result<Vec<String>> {
+        anyhow::bail!("bloqueio de sites disponível só com o serviço do BreakDesk")
+    }
 }
 
 /// The real computer.
@@ -140,6 +144,10 @@ impl LocalControls for SystemControls {
         crate::win::service::call(crate::ipc::ServiceMsg::Usage(until))?
             .usage
             .ok_or_else(|| anyhow::anyhow!("sem resposta"))
+    }
+    fn block_sites(&self, block: Vec<String>, allow: Vec<String>) -> anyhow::Result<Vec<String>> {
+        let msg = crate::ipc::ServiceMsg::BlockSites { block, allow };
+        crate::win::service::call(msg).map(|r| r.blocked)
     }
     fn track(&self, what: Track) -> anyhow::Result<()> {
         use crate::ipc::ServiceMsg::{TrackSites, TrackUsage};

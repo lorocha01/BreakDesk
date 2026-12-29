@@ -133,7 +133,14 @@ export interface Track {
   on: boolean;
 }
 
+/** Muda os sites que um computador não abre. */
+export interface BlockChange {
+  block?: string[];
+  allow?: string[];
+}
+
 export type ViewerControlMsg =
+  | ({ t: 'blocked_sites' } & BlockChange)
   | { t: 'usage'; until?: string }
   | { t: 'track_usage'; on: boolean }
   | { t: 'track_sites'; on: boolean }
@@ -171,6 +178,7 @@ export interface RemoteControls {
 }
 
 export type HostControlMsg =
+  | { t: 'blocked_sites'; sites?: string[]; reason?: 'password' | 'unavailable' }
   | { t: 'usage'; report?: UsageReport; reason?: 'password' | 'unavailable' }
   | { t: 'auth_required'; methods?: Array<'password' | 'click'> }
   | { t: 'auth_result'; ok: boolean; reason?: string; attemptsLeft?: number; method?: 'password' | 'click' }

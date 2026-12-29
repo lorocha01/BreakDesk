@@ -12,7 +12,7 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::session::{self, Child, Job};
-use crate::{control, login, store, usage, win_l};
+use crate::{block, control, login, store, usage, win_l};
 
 const NAME: &str = "BreakDesk";
 const TICK: Duration = Duration::from_secs(1);
@@ -100,6 +100,10 @@ pub fn uninstall() -> Result<()> {
     if let Some(s) = open(ServiceAccess::DELETE)? {
         s.delete()?;
     }
+    // The sites open again. What is left to do does not depend on it.
+    if let Err(e) = block::clear() {
+        eprintln!("{e:#}");
+    }
     // Device key and passwords' hashes included.
     let dir = store::dir();
     if dir.exists() {
@@ -149,6 +153,7 @@ fn serve() -> Result<()> {
         })
     };
     win_l::recover();
+    block::restore();
     control::listen()?;
     let mut supervisor = Supervisor::new()?;
     let mut power = usage::Power::default();

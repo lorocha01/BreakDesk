@@ -609,6 +609,7 @@ struct FakeControls {
     restart: Mutex<Option<Comeback>>,
     tracking: Mutex<bool>,
     sites: Mutex<bool>,
+    blocked_sites: Mutex<Vec<String>>,
 }
 
 struct FakeGuard(Arc<Mutex<bool>>);
@@ -677,6 +678,12 @@ impl LocalControls for FakeControls {
             today: "2026-12-29".into(),
             days: vec![DayUsage::new(&day)],
         })
+    }
+    fn block_sites(&self, block: Vec<String>, allow: Vec<String>) -> anyhow::Result<Vec<String>> {
+        let mut b = self.blocked_sites.lock().unwrap();
+        b.retain(|s| !allow.contains(s));
+        b.extend(block);
+        Ok(b.clone())
     }
     fn track(&self, what: Track) -> anyhow::Result<()> {
         match what {
@@ -809,10 +816,19 @@ async fn time_of_use_needs_the_permanent_password() {
             send(json!({"t":"track_sites","on":true})).await;
             let u = next_text(&mut dc_rx, "control", "usage").await;
             assert_eq!(u["report"]["sites"], true);
+            send(json!({"t":"blocked_sites","block":["a.com"]})).await;
+            let b = next_text(&mut dc_rx, "control", "blocked_sites").await;
+            assert_eq!(b, json!({"t":"blocked_sites","sites":["a.com"]}));
+            send(json!({"t":"blocked_sites"})).await;
+            let b = next_text(&mut dc_rx, "control", "blocked_sites").await;
+            assert_eq!(b["sites"], json!(["a.com"]));
         } else {
             send(json!({"t":"track_sites","on":true})).await;
             let u = next_text(&mut dc_rx, "control", "usage").await;
             assert_eq!(u["reason"], "password");
+            send(json!({"t":"blocked_sites","block":["a.com"]})).await;
+            let b = next_text(&mut dc_rx, "control", "blocked_sites").await;
+            assert_eq!(b, json!({"t":"blocked_sites","reason":"password"}));
             assert_eq!(u, json!({"t":"usage","reason":"password"}));
             send(json!({"t":"track_usage","on":true})).await;
             let u = next_text(&mut dc_rx, "control", "usage").await;
@@ -820,6 +836,7 @@ async fn time_of_use_needs_the_permanent_password() {
         }
         assert_eq!(*fake.tracking.lock().unwrap(), permanent);
         assert_eq!(*fake.sites.lock().unwrap(), permanent);
+        assert_eq!(fake.blocked_sites.lock().unwrap().is_empty(), !permanent);
         session.stop("test").await;
     }
 }

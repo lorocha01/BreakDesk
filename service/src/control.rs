@@ -16,7 +16,7 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Shutdown::*;
 
-use crate::{session, store, update, usage, win_l};
+use crate::{block, session, store, update, usage, win_l};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_INSTALLER: u64 = 512 << 20;
@@ -76,6 +76,9 @@ fn serve(mut conn: File) -> Result<()> {
         ServiceMsg::TrackSites(on) => {
             tracing::info!("registro dos sites: {on}");
             store::set_sites(on)
+        }
+        ServiceMsg::BlockSites { block, allow } => {
+            block::change(&block, &allow).map(|all| reply.blocked = all)
         }
         ServiceMsg::HoldWinL => win_l::hold(peer.session).map(|h| held = Some(h)),
         ServiceMsg::Update { signature, len } => install(&mut conn, &signature, len, peer.session),

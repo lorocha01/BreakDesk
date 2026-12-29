@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use crate::block::Blocked;
 use anyhow::{Context, Result};
 use breakdesk_core::auth::COMEBACK_FOR;
 use breakdesk_core::ipc::{Comeback, Unattended};
@@ -50,6 +51,7 @@ const COMEBACK: &str = "retorno.json";
 const REOPEN: &str = "reabrir.json";
 const WIN_L: &str = "win-l.json";
 const TRACKING: &str = "registrar-uso.json";
+const BLOCKED: &str = "sites-bloqueados.json";
 const SITES: &str = "registrar-sites.json";
 
 pub fn unattended() -> Option<Unattended> {
@@ -110,6 +112,14 @@ pub fn sites() -> bool {
 pub fn set_sites(on: bool) -> Result<()> {
     anyhow::ensure!(!on || tracking(), "ligue antes o registro do tempo de uso");
     write(SITES, &on)
+}
+
+/// Sites this computer does not open (see `block`).
+pub fn blocked() -> Blocked {
+    read(BLOCKED).unwrap_or_default()
+}
+pub fn save_blocked(b: &Blocked) -> Result<()> {
+    write(BLOCKED, b)
 }
 
 /// After an update: session whose programs must be opened again.

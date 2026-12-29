@@ -10,6 +10,8 @@
 mod update;
 
 #[cfg(windows)]
+mod block;
+#[cfg(windows)]
 mod control;
 #[cfg(windows)]
 mod helper;

@@ -8,6 +8,7 @@ import {
   type SessionStartedPayload,
   type SignalData,
   type Track,
+  type BlockChange,
   type UsageReport,
   type ViewerControlMsg,
 } from '../net/protocol';
@@ -68,6 +69,7 @@ export function qualityLevel(s: Pick<Stats, 'rttMs' | 'fps' | 'packetLoss' | 'pi
 }
 
 /** O relatório, ou por que não veio. */
+export type BlockedAnswer = string[] | 'password' | 'unavailable' | 'old' | 'offline';
 export type UsageAnswer = UsageReport | 'password' | 'unavailable' | 'old' | 'offline';
 
 export class ViewerSession {
@@ -356,6 +358,9 @@ export class ViewerSession {
         else if (reason === 'failed') notify('error', t.session.controlFailed);
         break;
       }
+      case 'blocked_sites':
+        this.blockedWaiting.shift()?.(msg.sites ?? msg.reason ?? 'unavailable');
+        break;
       case 'usage':
         this.usageWaiting.shift()?.(msg.report ?? msg.reason ?? 'unavailable');
         break;
@@ -435,13 +440,25 @@ export class ViewerSession {
   /** Tempo de uso daquele computador. `track` liga ou desliga o registro antes de responder. */
   usage(until?: string, track?: Track): Promise<UsageAnswer> {
     const sent = this.sendControl(track ? { t: track.what === 'sites' ? 'track_sites' : 'track_usage', on: track.on } : { t: 'usage', until });
+    return this.answer(sent, this.usageWaiting);
+  }
+
+  private blockedWaiting: ((r: BlockedAnswer) => void)[] = [];
+
+  /** Sites que aquele computador não abre, depois de mudar a lista se for o caso. */
+  blockedSites(change: BlockChange = {}): Promise<BlockedAnswer> {
+    return this.answer(this.sendControl({ t: 'blocked_sites', ...change }), this.blockedWaiting);
+  }
+
+  /** As respostas chegam na ordem dos pedidos. */
+  private answer<T>(sent: boolean, waiting: ((r: T | 'old' | 'offline') => void)[]): Promise<T | 'old' | 'offline'> {
     if (!sent) return Promise.resolve('offline');
     return new Promise((resolve) => {
-      this.usageWaiting.push(resolve);
+      waiting.push(resolve);
       // Versões antigas não conhecem o pedido e não respondem.
       setTimeout(() => {
-        const i = this.usageWaiting.indexOf(resolve);
-        if (i >= 0) this.usageWaiting.splice(i, 1);
+        const i = waiting.indexOf(resolve);
+        if (i >= 0) waiting.splice(i, 1);
         resolve('old');
       }, 8000);
     });

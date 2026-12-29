@@ -30,6 +30,9 @@ relay TURN quando não permite.
 - **Sites:** um registro à parte, também desligado de fábrica: tempo em cada site no Chrome, Edge e Firefox. Só
   o endereço principal (`youtube.com`), nunca a página, a pesquisa ou o que é digitado; janelas anônimas ficam
   de fora. Cada site é marcado como trabalho, neutro ou distração, no lugar da marcação do navegador.
+- **Bloqueio de sites:** em cada computador ou em todos os conectados. Vale no Chrome, Edge e Firefox, também em
+  janela anônima, com o BreakDesk fechado e depois de reiniciar. Não segura outros navegadores, aplicativos nem
+  quem é administrador do Windows.
 - **Produtividade:** cada programa é marcado como trabalho, neutro ou distração; com o valor da hora, sai a
   porcentagem produtiva e o prejuízo por computador, e a planilha de 7 dias, 30 dias ou do mês passado. As
   marcações e os valores ficam só no BreakDesk de quem acompanha. Sem o registro de sites, o

@@ -62,6 +62,19 @@ Outra escolha, também desligada; só liga com o tempo de uso ligado, e desligar
 - Se uma versão nova do navegador mudar a barra, o tempo volta a contar só no programa, e o `servico.log`
   diz `sem barra de endereço`.
 
+### Bloqueio de sites
+
+O serviço escreve a lista nas políticas que o Chrome, o Edge (`URLBlocklist`) e o Firefox (`WebsiteFilter`) já
+leem, e quem bloqueia é o navegador. Por isso ele mostra "Gerenciado pela sua organização".
+
+- Um site bloqueado leva junto tudo que há dentro dele (`m.youtube.com`). `com.br` e parecidos são recusados.
+- Se a empresa já usa essas listas, os itens dela ficam: o serviço só muda e só apaga os que ele escreveu
+  (`sites-bloqueados.json`). Desinstalar libera tudo e não deixa chaves vazias.
+- Ao iniciar, o serviço põe de volta o que alguém tiver tirado.
+- O Chrome e o Edge obedecem na hora, na próxima página aberta; o Firefox, depois de fechado e aberto.
+- Só muda a lista quem abriu a sessão com a senha permanente. No próprio computador ela só aparece.
+- Um administrador do Windows consegue desfazer, e um navegador portátil ou de outra marca não obedece.
+
 ## Segurança
 
 - Canais (named pipes) recusam acesso pela rede. O serviço só atende o `BreakDesk.exe` da própria

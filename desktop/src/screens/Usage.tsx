@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { t } from '../i18n';
 import { DayProductivity, KindSelect, setRules } from '../components/Productivity';
 import { addDays, daysBetween, longDay, weekday } from '../lib/days';
 import { formatId, hoursMinutes } from '../lib/format';
+import { blockedBy } from '../lib/sites';
 import { kindOf, kindOfSite, productive, split, type Kind } from '../lib/productivity';
 import type { DayUsage, Track } from '../net/protocol';
 import { platform } from '../platform';
@@ -11,6 +12,7 @@ import { controller } from '../session/controller';
 import { ask, problem, type Source } from '../session/usageSource';
 import type { UsageAnswer } from '../session/viewer';
 import { useApp } from '../store/app';
+import { BlockButton, BlockedCard, useBlocking, type Blocking } from './Blocked';
 
 const REFRESH_MS = 60_000;
 /** O registro guarda 90 dias. */
@@ -68,6 +70,7 @@ function Computer({ source, pc, name }: { source: Source; pc: string; name: stri
   const [day, setDay] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const turn = useRef(0);
+  const blocking = useBlocking(source);
 
   const load = useCallback(
     async (end?: string, track?: Track) => {
@@ -118,13 +121,16 @@ function Computer({ source, pc, name }: { source: Source; pc: string; name: stri
 
   if (!tracking && !hasData && until == null)
     return (
-      <div className="usage-empty card">
-        <strong>{t.usage.off}</strong>
-        <p>{t.usage.what}</p>
-        <p>{t.usage.telling}</p>
-        <button className="btn btn-primary" onClick={() => void load(undefined, { what: 'usage', on: true })} disabled={busy} data-testid="usage-turn-on">
-          {t.usage.turnOn}
-        </button>
+      <div className="usage-body">
+        <div className="usage-empty card">
+          <strong>{t.usage.off}</strong>
+          <p>{t.usage.what}</p>
+          <p>{t.usage.telling}</p>
+          <button className="btn btn-primary" onClick={() => void load(undefined, { what: 'usage', on: true })} disabled={busy} data-testid="usage-turn-on">
+            {t.usage.turnOn}
+          </button>
+        </div>
+        <BlockedCard blocking={blocking} />
       </div>
     );
 
@@ -136,9 +142,10 @@ function Computer({ source, pc, name }: { source: Source; pc: string; name: stri
         {current.active > 0 && <DayProductivity split={parts} pc={pc} name={name} />}
         <Hours day={current} />
       </section>
-      <div className="usage-side" key={current.day}>
-        <Programs day={current} />
-        <SitesCard day={current} on={sites} tracking={tracking} busy={busy} onTurn={(on) => void load(until, { what: 'sites', on })} />
+      <div className="usage-side">
+        <Programs key={`p${current.day}`} day={current} />
+        <SitesCard key={`s${current.day}`} blocking={blocking} day={current} on={sites} tracking={tracking} busy={busy} onTurn={(on) => void load(until, { what: 'sites', on })} />
+        <BlockedCard blocking={blocking} />
       </div>
       <footer className="usage-foot">
         <span>{!tracking ? t.usage.stopped : sites ? t.sites.whatShort : t.usage.whatShort}</span>
@@ -263,6 +270,7 @@ interface Item {
   kind: Kind;
   /** Ausente: a soma dos menores, que não tem um tipo. */
   onKind?: (k: Kind) => void;
+  extra?: ReactNode;
 }
 
 function Programs({ day }: { day: DayUsage }) {
@@ -284,14 +292,16 @@ function Programs({ day }: { day: DayUsage }) {
 }
 
 /** `on` ausente: a versão daquele computador ainda não registra sites. */
-function SitesCard({ day, on, tracking, busy, onTurn }: { day: DayUsage; on?: boolean; tracking: boolean; busy: boolean; onTurn: (on: boolean) => void }) {
+function SitesCard({ blocking, day, on, tracking, busy, onTurn }: { blocking: Blocking; day: DayUsage; on?: boolean; tracking: boolean; busy: boolean; onTurn: (on: boolean) => void }) {
   const rules = useApp((s) => s.rules);
+  const blocked = Array.isArray(blocking.answer) ? blocking.answer : null;
   const items = (day.sites ?? []).map((p) => ({
     key: p.site,
     name: p.site || t.sites.others,
     secs: p.secs,
     kind: kindOfSite(p.site, rules),
     onKind: p.site ? (k: Kind) => setRules({ sites: { ...rules.sites, [p.site]: k } }) : undefined,
+    extra: blocked && (p.site ? <BlockButton site={p.site} by={blockedBy(p.site, blocked)} blocking={blocking} /> : <span />),
   }));
   if (!tracking && !items.length) return null;
   return (
@@ -319,10 +329,11 @@ function Ranking({ items, row, select }: { items: Item[]; row: string; select: s
     <>
       <ol>
         {(all ? items : items.slice(0, TOP)).map((i) => (
-          <li key={i.key} title={i.key} data-testid={row}>
+          <li key={i.key} className={i.extra ? 'with-extra' : undefined} title={i.key} data-testid={row}>
             <span className="usage-app-name">{i.name}</span>
             {i.onKind && <KindSelect name={i.name} kind={i.kind} onChange={i.onKind} testId={`${select}-${i.key}`} />}
             <span className="usage-app-time tabular">{hoursMinutes(i.secs)}</span>
+            {i.extra}
             <span className={`usage-app-bar kind-${i.kind}`} style={{ '--v': i.secs / max } as CSSProperties} />
           </li>
         ))}

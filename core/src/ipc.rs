@@ -101,6 +101,11 @@ pub enum ServiceMsg {
     TrackUsage(bool),
     /// Starts or stops recording the sites too.
     TrackSites(bool),
+    /// Changes the sites this computer does not open; with both empty, only answers with them.
+    BlockSites {
+        block: Vec<String>,
+        allow: Vec<String>,
+    },
     /// Followed by `len` bytes: a published installer and its signature.
     Update {
         signature: String,
@@ -121,6 +126,9 @@ pub struct ServiceReply {
     /// And the sites.
     #[serde(default)]
     pub sites: bool,
+    /// Only in the answer to `BlockSites`.
+    #[serde(default)]
+    pub blocked: Vec<String>,
     #[serde(default)]
     pub usage: Option<UsageReport>,
 }

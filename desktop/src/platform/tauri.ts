@@ -80,6 +80,7 @@ export const tauriPlatform: Platform = {
     tracking: () => invoke<{ usage: boolean; sites: boolean } | null>('usage_tracking'),
     report: (until?: string) => invoke<UsageReport>('usage_report', { until }),
     track: ({ what, on }: Track) => invoke<void>('usage_track', { sites: what === 'sites', on }),
+    blocked: () => invoke<string[]>('blocked_sites'),
   },
   isHidden: async () => !(await getCurrentWindow().isVisible()),
   captureKeys(cb) {

@@ -179,7 +179,8 @@ Host → viewer:
   não há ninguém logado. Ver `SERVICO.md`.
 - `{t:'usage', report?, reason?}`: resposta aos pedidos do viewer `{t:'usage', until?}` (`until`: último dia
   da semana, `AAAA-MM-DD`; sem ele, hoje) `{t:'track_usage', on}` (liga ou desliga o registro) e
-  `{t:'track_sites', on}` (o mesmo para os sites).
+  `{t:'track_sites', on}` (o mesmo para os sites). `{t:'blocked_sites', block?, allow?}` muda os sites que o
+  computador não abre, ou só pergunta; a resposta é `{t:'blocked_sites', sites?, reason?}`, com a lista toda.
   `report`: `{tracking, sites, today, days:[{day, active, idle, hours[24], apps:[{exe,name,secs,in_sites?}],
   sites?:[{site,secs}], on:[[início,fim]]}]}`,
   7 dias, em segundos; `on` em minutos do dia; `exe` ou `site` vazio é a soma dos menores;
