@@ -8,7 +8,7 @@ on:
   push:
     tags: ["v*"]
     branches: ["**"]
-    paths: ["installer/**", "service/**", "rust-toolchain.toml", ".github/workflows/release.yml"]
+    paths: ["installer/**", "service/**", "desktop/src-tauri/**", "rust-toolchain.toml", ".github/workflows/release.yml"]
 
 # Só a etapa que publica pode escrever no repositório.
 permissions:
