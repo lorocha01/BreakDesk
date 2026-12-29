@@ -27,6 +27,9 @@ relay TURN quando não permite.
   ligou e desligou. Vem desligado; com ele ligado, quem usa o computador vê um aviso fixo. Os dados ficam
   no próprio computador (90 dias) e só aparecem para quem entra com a senha permanente. Não registra
   tela, teclas, conversas nem sites.
+- **Produtividade:** cada programa é marcado como trabalho, neutro ou distração; com o valor da hora, sai a
+  porcentagem produtiva e o prejuízo por computador, e a planilha de 7 dias, 30 dias ou do mês passado. As
+  marcações e os valores ficam só no BreakDesk de quem acompanha. O navegador conta como um programa só.
 - **Arquivos:** navegador do disco remoto, envio e recebimento de arquivos e **pastas**,
   barra de progresso, velocidade, tempo restante e cancelamento.
 - **Comunicação:** chat durante a sessão e notificações de conexão e desconexão.

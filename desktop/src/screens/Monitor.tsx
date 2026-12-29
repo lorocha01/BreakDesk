@@ -6,6 +6,7 @@ import { controller } from '../session/controller';
 import { setApp, useApp, type ViewerState, type WallSlot } from '../store/app';
 import { Avatar, QualityBars, Segmented, useNow } from '../components/ui';
 import { AuthOverlay } from './SessionView';
+import { ReportView } from './Report';
 import { UsageView } from './Usage';
 
 const { wall } = controller;
@@ -27,6 +28,7 @@ export function MonitorScreen() {
           options={[
             { value: 'screens', label: t.monitor.screens },
             { value: 'usage', label: t.monitor.usage },
+            { value: 'report', label: t.monitor.report },
           ]}
         />
         <span className="wall-count tabular" data-testid="wall-count">
@@ -40,6 +42,8 @@ export function MonitorScreen() {
       </div>
       {tab === 'usage' ? (
         <UsageView />
+      ) : tab === 'report' ? (
+        <ReportView />
       ) : (
         <div className="wall-grid">
           {slots.map((slot, i) => (slot ? <Tile key={i} index={i} slot={slot} /> : <EmptyTile key={i} index={i} />))}

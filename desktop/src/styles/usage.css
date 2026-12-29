@@ -1,4 +1,23 @@
 /* Tempo de uso de cada computador. */
+:root {
+  --work: #2f6fde;
+  --neutral: #8a8a91;
+  --waste: #c98100;
+}
+:root[data-theme='dark'] {
+  --work: #3987e5;
+  --neutral: #868686;
+  --waste: #c98500;
+}
+.kind-work {
+  --kind: var(--work);
+}
+.kind-neutral {
+  --kind: var(--neutral);
+}
+.kind-waste {
+  --kind: var(--waste);
+}
 .usage {
   display: grid;
   gap: 14px;
@@ -242,7 +261,8 @@
 }
 .usage-apps li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 5px 12px;
   font-size: 13.5px;
 }
@@ -252,6 +272,7 @@
   white-space: nowrap;
 }
 .usage-app-time {
+  grid-column: 3;
   color: var(--text-2);
 }
 .usage-app-bar {
@@ -259,7 +280,7 @@
   width: max(2px, calc(var(--v) * 100%));
   height: 6px;
   border-radius: 0 4px 4px 0;
-  background: var(--brand);
+  background: var(--kind);
 }
 .usage-none {
   color: var(--text-3);
@@ -277,6 +298,159 @@
 
 .usage-apps .btn {
   margin-left: -12px;
+}
+
+.usage-heroes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+}
+.usage-hint {
+  margin: -8px 0 16px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+/* Produtividade */
+.split-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+.split-bar span {
+  flex: var(--v) 0 0;
+  min-width: 2px;
+  background: var(--kind);
+}
+.split-bar span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.split-bar span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.split-bar span:only-child {
+  border-radius: 4px;
+}
+.day-split {
+  display: grid;
+  gap: 12px;
+}
+.split-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.split-legend strong,
+.day-loss strong {
+  color: var(--text);
+}
+.kind-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 3px;
+  border-radius: 3px;
+  background: var(--kind);
+}
+.day-loss {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.day-loss > label:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rate-input {
+  width: 108px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.idle-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.idle-toggle input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+.kind-select {
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--kind);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.kind-select:hover {
+  color: var(--text);
+}
+.kind-select:focus-visible {
+  outline: 2px solid var(--brand);
+}
+.report-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.report-head > .btn {
+  margin-left: auto;
+}
+.report-card {
+  position: relative;
+  overflow-x: auto;
+}
+.report-table th,
+.report-table td {
+  padding: 12px 14px;
+  white-space: nowrap;
+}
+.report-table td .split-bar {
+  width: 96px;
+  height: 8px;
+  margin-top: 4px;
+}
+.report-percent {
+  font-weight: 620;
+}
+.report-problem td {
+  color: var(--text-3);
+}
+.report-table tfoot td {
+  border-top: 1px solid var(--border-strong);
+  font-weight: 650;
+}
+.report-busy {
+  display: block;
+  margin: 18px auto;
+  color: var(--text-3);
+}
+.report-foot {
+  display: grid;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.report-foot p {
+  max-width: 78ch;
 }
 
 /* Aviso fixo para quem usa o computador. */

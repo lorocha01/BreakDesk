@@ -1,3 +1,4 @@
+import { loadRules, type Rules } from '../lib/productivity';
 import { create } from 'zustand';
 import type { SignalingState } from '../net/signaling';
 import {
@@ -226,7 +227,9 @@ export interface AppState {
   wall: (WallSlot | null)[];
   /** Quadro do monitoramento aberto na tela de sessão. */
   enlarged: number | null;
-  monitorTab: 'screens' | 'usage';
+  monitorTab: 'screens' | 'usage' | 'report';
+  /** Classificação dos programas e valor da hora, para a produtividade. */
+  rules: Rules;
   /** O tempo de uso deste computador está sendo registrado; null: não se sabe. */
   tracking: boolean | null;
   host: HostState | null;
@@ -297,6 +300,7 @@ export const useApp = create<AppState>(() => ({
   wall: loadSlots(),
   enlarged: null,
   monitorTab: 'screens',
+  rules: loadRules(),
   tracking: null,
   host: null,
   incoming: [],

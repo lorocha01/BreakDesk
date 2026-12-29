@@ -39,6 +39,14 @@ export function formatDuration(sec: number | null | undefined): string {
   return `${r}s`;
 }
 
+/** "5 h 46 min": tempos longos, sem segundos. */
+export function hoursMinutes(secs: number): string {
+  if (secs > 0 && secs < 60) return 'menos de 1 min';
+  const min = Math.round(secs / 60);
+  const h = Math.floor(min / 60);
+  return h ? `${h} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`;
+}
+
 export function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const h = Math.floor(s / 3600);

@@ -1,4 +1,5 @@
 // Tempo de uso: um computador com registro, um desligado, um sem permissão e um desatualizado.
+const fs = require('fs');
 const path = require('path');
 
 const APP = 'http://localhost:1420';
@@ -88,6 +89,30 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   const today = await text('usage-active');
   check(today.includes(' h'), `time in use today (${today})`);
   check((await page.$$(at('usage-app'))).length === 8, 'the most used programs, the rest on demand');
+
+  // produtividade: sugestões, escolha própria e prejuízo
+  const minutes = (s) => {
+    const m = /^(?:(\d+) h)?\s*(?:(\d+) min)?$/.exec(s);
+    return Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0);
+  };
+  const percent = async () => Number((await text('usage-productive')).replace('%', ''));
+  const before = await percent();
+  const parts = await Promise.all(['work', 'neutral', 'waste'].map(async (k) => minutes(await text('split-' + k))));
+  check(Math.abs(parts[0] + parts[1] + parts[2] - minutes(today)) <= 2, `work, neutral and distraction add up to the time in use (${parts})`);
+  check(Math.abs((parts[0] / minutes(today)) * 100 - before) <= 1 && before > 0, `suggested programs already count (${before}%)`);
+  await page.selectOption(at('kind-chrome.exe'), 'work');
+  check((await percent()) > before + 30, 'marking the browser as work raises the percentage');
+  await page.selectOption(at('kind-chrome.exe'), 'neutral');
+  await page.selectOption(at('kind-whatsapp.exe'), 'waste');
+  await page.fill(at('rate-' + hosts[0].id), '37,50');
+  await page.keyboard.press('Enter');
+  const reais = (s) => Number(s.replace(/[^\d,]/g, '').replace(',', '.'));
+  const cost = reais(await text('day-loss'));
+  const waste = minutes(await text('split-waste'));
+  check(Math.abs(cost - (waste / 60) * 37.5) < 0.7, `cost of the distraction (${waste} min at R$ 37,50: ${cost})`);
+  await page.check(at('count-idle'));
+  check(Math.abs(reais(await text('day-loss')) - cost - 1.5 * 37.5) < 0.02, 'counting 1h30 of idle time adds its cost');
+  await page.uncheck(at('count-idle'));
   await page.waitForTimeout(500);
   await shot('hoje');
   await page.click(at('usage-day-2026-12-28'));
@@ -98,6 +123,10 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   await page.waitForSelector(at('usage-day-2026-12-22'));
   check(await page.isHidden(at('usage-day-2026-12-29')), 'previous week');
 
+  await page.click('[data-testid=monitor-tab] button:nth-child(3)');
+  await page.waitForFunction(() => /FINANCEIRO.*não está sendo registrado/.test(document.querySelector('[data-testid=report]').textContent));
+  check(true, 'the report says who is not being recorded');
+  await page.click('[data-testid=monitor-tab] button:nth-child(2)');
   await page.click(at('usage-pc-1'));
   await page.waitForSelector(at('usage-turn-on'));
   await shot('desligado');
@@ -112,6 +141,32 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   await problem('Atualize');
   check(true, 'an old version is told apart');
 
+  // relatório de todos, e a planilha
+  await page.click('[data-testid=monitor-tab] button:nth-child(3)');
+  await page.waitForSelector(at('report-row-' + hosts[0].id));
+  await page.waitForSelector('[data-testid=report-download]:enabled', { timeout: 20000 });
+  check((await page.$$('.report-problem')).length === 2, 'computers without data say why');
+  await page.fill(at('rate-' + hosts[1].id), '20');
+  await page.keyboard.press('Enter');
+  check((await page.isVisible(at('report-total'))) && (await page.inputValue(at('rate-' + hosts[0].id))).includes('37,50'), 'total of the computers, with the rate already given');
+  await shot('relatorio');
+  await page.click('[data-testid=report-period] button:nth-child(2)');
+  await page.waitForSelector('[data-testid=report-download]:enabled', { timeout: 20000 });
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click(at('report-download'))]);
+  const csv = fs.readFileSync(await file.path(), 'utf8');
+  const lines = csv.trim().split('\r\n').map((l) => l.split(';'));
+  const own = lines.filter((l) => l[0] === 'RECEPCAO');
+  const num = (v) => Number(v.replace(',', '.'));
+  const sum = (i) => own.slice(0, -1).reduce((a, l) => a + num(l[i]), 0);
+  const total = own[own.length - 1];
+  check(csv.startsWith('\ufeff') && lines.every((l) => l.length === 11), `spreadsheet for Excel (${file.suggestedFilename()})`);
+  check(own.length === 23 && own[0][1] === '30/11/2026' && own[21][1] === '29/12/2026', `30 days, only the ones with use (${own.length - 1})`);
+  check([2, 3, 4, 5, 6, 10].every((i) => Math.abs(sum(i) - num(total[i])) < 0.2), `the days add up to the total (${total.join(' | ')})`);
+  await page.click('[data-testid=report-period] button:nth-child(3)');
+  await page.waitForFunction(() => document.querySelector('[data-testid=report]').textContent.includes('01/11/2026 a 30/11/2026'));
+  check(true, 'last month');
+  await page.click('[data-testid=monitor-tab] button:nth-child(2)');
+
   await page.evaluate(async () => (await import('/src/store/app.ts')).setApp({ tracking: true }));
   await page.waitForSelector(at('tracking-notice'));
   check(true, 'whoever uses a recorded computer sees the notice');
@@ -123,6 +178,9 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   await page.setViewportSize({ width: 960, height: 640 });
   await page.waitForTimeout(300);
   await shot('pequena');
+  await page.click('[data-testid=monitor-tab] button:nth-child(3)');
+  await page.waitForSelector('[data-testid=report-download]:enabled', { timeout: 20000 });
+  await shot('relatorio-pequeno');
   for (const h of hosts) await h.page.context().close();
   await ctx.close();
 }

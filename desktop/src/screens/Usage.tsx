@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { t } from '../i18n';
-import { formatId } from '../lib/format';
-import type { DayUsage, UsageReport } from '../net/protocol';
+import { DayProductivity, KindSelect } from '../components/Productivity';
+import { addDays, daysBetween, longDay, weekday } from '../lib/days';
+import { formatId, hoursMinutes } from '../lib/format';
+import { kindOf, productive, split } from '../lib/productivity';
+import type { DayUsage } from '../net/protocol';
 import { platform } from '../platform';
 import { controller } from '../session/controller';
-import { refreshUsageNotice } from '../session/usageNotice';
+import { ask, problem, type Source } from '../session/usageSource';
 import type { UsageAnswer } from '../session/viewer';
 import { useApp } from '../store/app';
 
@@ -14,39 +17,7 @@ const REFRESH_MS = 60_000;
 const KEEP_DAYS = 90;
 const TOP_APPS = 8;
 
-type Source = 'here' | number;
-const problem = (a: UsageAnswer | null): a is Exclude<UsageAnswer, UsageReport> => typeof a === 'string';
-
-async function ask(source: Source, until?: string, track?: boolean): Promise<UsageAnswer> {
-  if (source !== 'here') return controller.wall.usage(source, until, track);
-  try {
-    if (track != null) {
-      await platform.usage!.track(track);
-      void refreshUsageNotice();
-    }
-    return await platform.usage!.report(until);
-  } catch {
-    return 'unavailable';
-  }
-}
-
-const atNoon = (day: string) => new Date(`${day}T12:00:00`);
-function addDays(day: string, n: number): string {
-  const d = atNoon(day);
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-const daysBetween = (a: string, b: string) => Math.round((atNoon(b).getTime() - atNoon(a).getTime()) / 86_400_000);
-const weekday = (day: string) => atNoon(day).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
-const longDay = (day: string) => atNoon(day).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-
-export function hoursMinutes(secs: number): string {
-  if (secs > 0 && secs < 60) return t.usage.lessThanMinute;
-  const min = Math.round(secs / 60);
-  const h = Math.floor(min / 60);
-  return h ? `${h} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`;
-}
 
 export function UsageView() {
   const slots = useApp((s) => s.wall);
@@ -84,13 +55,14 @@ export function UsageView() {
           )}
         </div>
       ) : (
-        <Computer key={`${source}:${slot?.sessionId ?? ''}`} source={source} />
+        <Computer key={`${source}:${slot?.sessionId ?? ''}`} source={source} pc={slot?.deviceId ?? 'here'} name={slot ? slot.name || formatId(slot.deviceId) : t.usage.here} />
       )}
     </div>
   );
 }
 
-function Computer({ source }: { source: Source }) {
+function Computer({ source, pc, name }: { source: Source; pc: string; name: string }) {
+  const rules = useApp((s) => s.rules);
   const [answer, setAnswer] = useState<UsageAnswer | null>(null);
   const [until, setUntil] = useState<string | undefined>();
   const [day, setDay] = useState<string | null>(null);
@@ -136,6 +108,7 @@ function Computer({ source }: { source: Source }) {
   const { days, today, tracking } = answer;
   const current = days.find((d) => d.day === day) ?? days[days.length - 1]!;
   const hasData = days.some((d) => d.active + d.idle > 0);
+  const parts = split([current], rules);
   const last = days[days.length - 1]!.day;
   const move = (n: number) => {
     const end = addDays(last, n);
@@ -159,7 +132,8 @@ function Computer({ source }: { source: Source }) {
     <div className={`usage-body${busy ? ' busy' : ''}`} data-testid="usage-body">
       <section className="card usage-day">
         <Week days={days} selected={current.day} today={today} onSelect={setDay} onMove={move} />
-        <DaySummary day={current} now={current.day === today && tracking} isToday={current.day === today} />
+        <DaySummary day={current} percent={productive(parts)} now={current.day === today && tracking} isToday={current.day === today} />
+        {current.active > 0 && <DayProductivity split={parts} pc={pc} name={name} />}
         <Hours day={current} />
       </section>
       <Programs key={current.day} day={current} />
@@ -195,17 +169,27 @@ function Week({ days, selected, today, onSelect, onMove }: { days: DayUsage[]; s
   );
 }
 
-function DaySummary({ day, now, isToday }: { day: DayUsage; now: boolean; isToday: boolean }) {
+function DaySummary({ day, percent, now, isToday }: { day: DayUsage; percent: number | null; now: boolean; isToday: boolean }) {
   const first = day.on[0];
   const last = day.on[day.on.length - 1];
   return (
     <div className="usage-summary">
-      <div>
-        <div className="usage-label">{t.usage.active}</div>
-        <div className="usage-hero" data-testid="usage-active">
-          {hoursMinutes(day.active)}
+      <div className="usage-date">{longDay(day.day)}</div>
+      <div className="usage-heroes">
+        <div>
+          <div className="usage-label">{t.usage.active}</div>
+          <div className="usage-hero" data-testid="usage-active">
+            {hoursMinutes(day.active)}
+          </div>
         </div>
-        <div className="usage-date">{longDay(day.day)}</div>
+        {percent != null && (
+          <div>
+            <div className="usage-label">{t.productivity.productive}</div>
+            <div className="usage-hero" data-testid="usage-productive">
+              {percent}%
+            </div>
+          </div>
+        )}
       </div>
       <dl>
         <div>
@@ -271,18 +255,21 @@ function Hours({ day }: { day: DayUsage }) {
 
 function Programs({ day }: { day: DayUsage }) {
   const [all, setAll] = useState(false);
+  const rules = useApp((s) => s.rules);
   const apps = all ? day.apps : day.apps.slice(0, TOP_APPS);
   const max = Math.max(1, ...day.apps.map((a) => a.secs));
   return (
     <section className="card usage-apps">
       <h2>{t.usage.programs}</h2>
+      {apps.length > 0 && <p className="usage-hint">{t.productivity.hint}</p>}
       {apps.length === 0 && <p className="usage-none">{t.usage.nothing}</p>}
       <ol>
         {apps.map((a) => (
           <li key={a.exe} title={a.exe} data-testid="usage-app">
             <span className="usage-app-name">{a.exe ? a.name : t.usage.others}</span>
+            {a.exe && <KindSelect exe={a.exe} name={a.name} />}
             <span className="usage-app-time tabular">{hoursMinutes(a.secs)}</span>
-            <span className="usage-app-bar" style={{ '--v': a.secs / max } as CSSProperties} />
+            <span className={`usage-app-bar kind-${kindOf(a.exe, rules)}`} style={{ '--v': a.secs / max } as CSSProperties} />
           </li>
         ))}
       </ol>
