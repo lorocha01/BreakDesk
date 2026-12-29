@@ -272,7 +272,7 @@ export async function build() {
     }
     tl.to(cam, { x: 1.8, y: 2.6, z: 15.5, tx: 0, ty: 3.0, duration: 2.6, ease: 'power2.inOut' }, 0);
     tl.to(cam, { x: 3.0, y: 3.4, z: 18.5, tx: 0.55, ty: 3.35, duration: 2.4, ease: 'sine.inOut' }, 2.6);
-    const a = text(s.camera, ['Cifrado de', 'ponta a ponta.'], { size: 148, y: 380, D: 26 }); a.in(tl, 0.2); a.out(tl, 2.85);
+    const a = text(s.camera, ['Cifrado de', 'ponta a ponta.'], { size: 148, y: 380, D: 26 }); a.in(tl, 0.2); a.out(tl, 2.62);
     text(s.camera, ['Sem modo', 'oculto.'], { size: 210, y: 420, D: 26 }).in(tl, 3.1);
     return { sub: (t) => { lamp.position.x = -4 + ((t * 5) % 9); ar.m.emissiveIntensity = 1.4 + 0.5 * Math.sin(t * 12.566); } };
   }));
