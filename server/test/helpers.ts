@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { buildApp } from '../src/app.js';
 import { loadConfig, type Config } from '../src/config.js';
+import type { Db } from '../src/db.js';
 
 export interface TestServer {
   base: string;
@@ -11,12 +12,12 @@ export interface TestServer {
   close: () => Promise<void>;
 }
 
-export async function startServer(overrides: Partial<Config> = {}): Promise<TestServer> {
+export async function startServer(overrides: Partial<Config> = {}, db?: Db): Promise<TestServer> {
   const cfg = loadConfig(
     { ...process.env, NODE_ENV: 'test', TURN_URLS: 'turn:turn.example.com:3478?transport=udp', TURN_SECRET: 'test-turn-secret-0123456789' },
     { registerPerHour: 1000, logLevel: 'silent', ...overrides },
   );
-  const { app } = await buildApp(cfg);
+  const { app } = await (db ? buildApp(cfg, db, false) : buildApp(cfg));
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = (app.server.address() as AddressInfo).port;
   return { base: `http://127.0.0.1:${port}`, wsBase: `ws://127.0.0.1:${port}`, cfg, close: () => app.close() };

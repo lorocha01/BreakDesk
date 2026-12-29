@@ -42,6 +42,20 @@ BREAKDESK_SERVER=https://SEU-ENDERECO installer/windows/build.sh
 Os apps passam a usar o servidor público automaticamente, inclusive os que estavam em
 modo rede local.
 
+## Trazer o servidor que rodava num PC
+
+Mantém os IDs, as contas, o histórico e o endereço DuckDNS; nos aplicativos não muda nada.
+
+1. Instale e teste a VPS antes, sem opções (`sudo infra/instalar-servidor.sh`): o PC continua atendendo.
+2. No PC, feche a janela **Servidor BreakDesk** e copie a pasta `%LOCALAPPDATA%\BreakDesk\Servidor`
+   para a VPS. Ela guarda segredos: não a envie por e-mail nem por conversa.
+3. Na VPS: `sudo infra/instalar-servidor.sh --dados ~/Servidor`
+
+O script recusa a mudança se o servidor do PC ainda responder, guarda em `infra/backup-*.sql` o que a
+VPS tinha, leva também o `JWT_SECRET` (os aplicativos não precisam entrar de novo) e aponta o DuckDNS
+para a VPS. Depois, tire o servidor do PC: ele abre com o Windows e a cada atualização do BreakDesk, e
+tomaria o endereço de volta.
+
 ## Implantação manual em uma VPS
 
 Requisitos: Linux com Docker + Compose v2, um domínio (ex.: `breakdesk.suaempresa.com.br`)

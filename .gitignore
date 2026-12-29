@@ -13,3 +13,5 @@ breakdesk-hostd-data/
 secrets.json
 server/dados/
 CHAVE-PRIVADA*
+infra/backup-*.sql
+infra/.env.novo

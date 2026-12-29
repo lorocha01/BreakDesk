@@ -8,14 +8,41 @@
 # Uso (na VPS, dentro da pasta do projeto):
 #   sudo infra/instalar-servidor.sh                       # sem domínio: usa <ip>.sslip.io
 #   sudo infra/instalar-servidor.sh remoto.empresa.com.br   # com domínio próprio
+#   sudo infra/instalar-servidor.sh --dados ~/Servidor      # traz o servidor que rodava num PC
+#
+# --dados recebe a pasta %LOCALAPPDATA%\BreakDesk\Servidor do PC, copiada com o servidor de lá
+# fechado. IDs, contas e histórico continuam os mesmos, e o endereço DuckDNS passa para esta VPS.
 #
 # Com domínio próprio, crie antes os registros DNS "A" do domínio e de turn.<domínio>
 # apontando para o IP da VPS (o segundo é o relay TURN/TLS na porta 443).
 # Rodar de novo é seguro: mantém as senhas já geradas (.env) e atualiza os contêineres.
 set -euo pipefail
+INICIO="$PWD"
 cd "$(dirname "$0")"
 
 [ "$(id -u)" = 0 ] || { echo "Rode com sudo: sudo $0 $*"; exit 1; }
+
+DADOS="" DOMINIO=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dados) DADOS="${2:-}"; [ -n "$DADOS" ] || { echo "Informe a pasta: --dados ~/Servidor"; exit 1; }; shift 2 ;;
+    -*) echo "Opção desconhecida: $1"; exit 1 ;;
+    *) DOMINIO="$1"; shift ;;
+  esac
+done
+
+# Configuração do servidor do PC (JSON gravado por iniciar.mjs, um campo por linha).
+do_pc() { sed -n "s/^ *\"$1\": *\"\([^\"]*\)\".*/\1/p" "$DADOS/config.json"; }
+if [ -n "$DADOS" ]; then
+  DADOS="$(cd "$INICIO" && realpath -m "$DADOS")"
+  if [ ! -f "$DADOS/config.json" ] || [ ! -f "$DADOS/db/PG_VERSION" ]; then
+    echo "Não encontrei os dados do servidor em $DADOS (faltam config.json ou a pasta db)."
+    exit 1
+  fi
+  PC_JWT="$(do_pc jwtSecret)"; PC_DOMINIO="$(do_pc publicDomain)"; PC_TOKEN="$(do_pc duckdnsToken)"
+  [ -n "$PC_JWT" ] || { echo "O config.json do PC está incompleto."; exit 1; }
+  DOMINIO="${DOMINIO:-$PC_DOMINIO}"
+fi
 
 # VPS de 1 GB: atualizar com tudo rodando (build + contêineres) pode esgotar a memória.
 criar_swap() {
@@ -47,7 +74,17 @@ PUBLIC_IP="$(curl -fsS4 --max-time 10 https://api.ipify.org || curl -fsS4 --max-
 PRIVATE_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") print $(i+1)}')"
 
 EXISTING_DOMAIN="$( [ -f .env ] && sed -n 's/^BREAKDESK_DOMAIN=//p' .env || true )"
-DOMAIN="${1:-${EXISTING_DOMAIN:-${PUBLIC_IP//./-}.sslip.io}}"
+DOMAIN="${DOMINIO:-${EXISTING_DOMAIN:-${PUBLIC_IP//./-}.sslip.io}}"
+
+ip_de() { getent ahostsv4 "$1" | awk 'NR==1 {print $1}'; }
+
+# Com os dois servidores no ar, o do PC tomaria o endereço de volta (ele renova o DuckDNS sozinho).
+if [ -n "$DADOS" ] && [ "$(ip_de "$DOMAIN")" != "$PUBLIC_IP" ] \
+    && curl -fsS --max-time 8 "https://$DOMAIN/healthz" >/dev/null 2>&1; then
+  echo "O servidor do PC ainda está ligado (https://$DOMAIN responde de lá)."
+  echo "Feche a janela \"Servidor BreakDesk\" no PC, copie a pasta de novo e rode este comando outra vez."
+  exit 1
+fi
 
 if [ ! -f .env ]; then
   echo "==> Gerando senhas (.env)"
@@ -65,8 +102,34 @@ else
   sed -i "s|^BREAKDESK_DOMAIN=.*|BREAKDESK_DOMAIN=$DOMAIN|" .env
 fi
 
+if [ -n "$DADOS" ]; then
+  echo "==> Preparando o servidor (a primeira vez leva alguns minutos)"
+  docker compose build server
+  docker compose stop server >/dev/null 2>&1 || true
+  docker compose up -d --wait postgres
+  # O que esta VPS tinha (testes, por exemplo) sai do ar, mas fica guardado aqui.
+  BACKUP="backup-$(date +%Y%m%d-%H%M%S).sql"
+  (umask 077 && docker compose exec -T postgres pg_dump -U breakdesk breakdesk > "$BACKUP")
+  echo "==> Trazendo os dados do PC"
+  docker compose run --rm --no-deps -T --user root -v "$DADOS/db:/pc:ro" server node dist/move-cli.js /pc
+  # Mesma assinatura: os aplicativos continuam conectados com os acessos que já tinham.
+  awk -v s="$PC_JWT" '/^JWT_SECRET=/ {print "JWT_SECRET=" s; next} {print}' .env > .env.novo
+  chmod 600 .env.novo && mv .env.novo .env
+
+  if [ -n "$PC_TOKEN" ] && [ "$DOMAIN" = "$PC_DOMINIO" ] && [[ "$DOMAIN" == *.duckdns.org ]]; then
+    echo "==> Apontando $DOMAIN para esta VPS ($PUBLIC_IP)"
+    # Pela entrada padrão: o token não aparece na lista de processos.
+    RESPOSTA="$(printf 'url = "https://www.duckdns.org/update?domains=%s&token=%s&ip=%s"\n' \
+      "${DOMAIN%.duckdns.org}" "$PC_TOKEN" "$PUBLIC_IP" | curl -fsS --max-time 20 -K - || true)"
+    [ "$RESPOSTA" = OK ] || { echo "O DuckDNS recusou a mudança. Aponte $DOMAIN para $PUBLIC_IP em https://www.duckdns.org e rode de novo."; exit 1; }
+  fi
+  for _ in $(seq 1 36); do [ "$(ip_de "$DOMAIN")" = "$PUBLIC_IP" ] && break; sleep 5; done
+fi
+
 # Relay TURN sobre TLS na 443: precisa de um nome próprio (o HAProxy separa pelo SNI).
 TURN_HOST="$( sed -n 's/^TURN_TLS_HOST=//p' .env )"
+# Mudou de domínio: o nome padrão do relay acompanha (um nome escolhido à mão fica).
+[ "$TURN_HOST" != "turn.$EXISTING_DOMAIN" ] || TURN_HOST=""
 TURN_HOST="${TURN_HOST:-turn.$DOMAIN}"
 grep -q '^TURN_TLS_HOST=' .env && sed -i "s|^TURN_TLS_HOST=.*|TURN_TLS_HOST=$TURN_HOST|" .env || echo "TURN_TLS_HOST=$TURN_HOST" >> .env
 sed -i '/^TURN_URLS=/d' .env
@@ -168,3 +231,11 @@ $( [ -z "$TURN_TLS" ] && printf '\n Para ativar o relay na 443 (redes que só li
    https://$DOMAIN   -> Aplicar
 ============================================================
 MSG
+if [ -n "$DADOS" ]; then
+  cat <<MSG
+ Dados do PC trazidos: os IDs são os mesmos e os aplicativos não precisam mudar nada.
+ O que havia nesta VPS ficou em $(pwd)/$BACKUP
+ NÃO abra mais o "Servidor BreakDesk" no PC: ele tomaria o endereço de volta.
+============================================================
+MSG
+fi
