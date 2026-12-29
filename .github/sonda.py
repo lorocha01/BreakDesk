@@ -43,6 +43,6 @@ def until(blocked, label):
         if ('Example Domain' not in t) == blocked: return print(f'=== {exe} {how} {label}: valeu em {time.time()-t0:.0f}s')
     print(f'=== {exe} {how} {label}: NAO valeu')
 subprocess.run(['reg', 'add', key, '/v', '1', '/d', 'example.com', '/f']); tell(); until(True, 'bloquear'); shot('b')
-subprocess.run(['reg', 'delete', r'HKLM\SOFTWARE\Policies\' + key.split('Policies\\')[1].rsplit('\\', 1)[0], '/f']); tell(); until(False, 'liberar')
+subprocess.run(['reg', 'delete', key.rsplit(chr(92), 1)[0], '/f']); tell(); until(False, 'liberar')
 subprocess.run(['reg', 'add', key, '/v', '1', '/d', 'example.com', '/f']); tell(); time.sleep(20)
 subprocess.run(['reg', 'query', key])
