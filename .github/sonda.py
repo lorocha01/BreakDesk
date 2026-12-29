@@ -29,26 +29,16 @@ key = rf'HKLM\SOFTWARE\Policies\{key}\URLBlocklist'
 def title():
     b = ctypes.create_unicode_buffer(256); u32.GetWindowTextW(u32.GetForegroundWindow(), b, 256); return b.value
 def tell():
-    for n in range(2 if how.endswith('2x') else 1):
-        if n: time.sleep(4)
-        ctypes.windll.userenv.RefreshPolicyEx(True, 1)
-    print('avisou')
-go('antes', f'{exe} --no-first-run https://example.net/x', False)
+    if how == 'gpupdate': print(subprocess.run(['gpupdate', '/force'], capture_output=True, text=True).stdout.replace('\n', ' '))
 def until(blocked, label):
-    t0 = time.time()
-    for n in range(24):
-        subprocess.run(f'start "" {exe} --no-first-run https://www.example.com/{label}{n}', shell=True); time.sleep(3)
-        t = title(); print(f'  {label}{n} {time.time()-t0:.0f}s {t!r}'); sys.stdout.flush()
-        if ('Example Domain' not in t) == blocked: return print(f'=== {exe} {how} {label}: valeu em {time.time()-t0:.0f}s')
-    print(f'=== {exe} {how} {label}: NAO valeu')
+    t0 = time.time(); every = 5 if how == 'gpupdate' else 30
+    while time.time() - t0 < (90 if how == 'gpupdate' else 1080):
+        subprocess.run(f'start "" {exe} https://www.example.com/{label}{int(time.time())}', shell=True); time.sleep(every)
+        if ('Example Domain' not in title()) == blocked: return print(f'=== {exe} {how} {label}: valeu em {time.time()-t0:.0f}s {title()!r}', flush=True)
+    print(f'=== {exe} {how} {label}: NAO valeu {title()!r}', flush=True)
+go('antes', f'{exe} --no-first-run https://example.net/x', False)
+time.sleep(60)
 def put(n, d): subprocess.run(['reg', 'add', key, '/v', n, '/d', d, '/f'])
 def drop(n): subprocess.run(['reg', 'delete', key, '/v', n, '/f'])
-if how.startswith('dois'): put('2', 'outro.example.net')
 put('1', 'example.com'); tell(); until(True, 'bloquear')
-if how.startswith('chave'): subprocess.run(['reg', 'delete', key.rsplit(chr(92), 1)[0], '/f'])
-else: drop('1')
-tell(); until(False, 'liberar')
-if not how.startswith('chave'):
-    put('1', 'example.com'); tell(); until(True, 'bloquear-de-novo')
-    drop('1'); tell(); until(False, 'liberar-de-novo')
-shot('fim')
+if how == 'gpupdate': drop('1'); tell(); until(False, 'liberar')

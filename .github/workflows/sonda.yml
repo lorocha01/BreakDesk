@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         navegador: [chrome, msedge]
-        politica: [valor, valor2x, dois, chave]
+        politica: [gpupdate, espera]
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: pip install -q pillow
