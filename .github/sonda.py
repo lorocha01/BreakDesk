@@ -34,12 +34,26 @@ def dump(root, limit=260):
                 print(line)
                 if t != 50030 and k.CurrentClassName != 'Chrome_RenderWidgetHostHWND': q.append((k, d + 1))
         except Exception as x: print('    erro', x)
+def bar(root, fox):
+    q = [(root, 0)]; n = 0
+    while q:
+        e, d = q.pop(0)
+        try: kids = e.FindAll(U.TreeScope_Children, cond)
+        except Exception: continue
+        for i in range(kids.Length):
+            k = kids.GetElement(i); n += 1
+            t = k.CurrentControlType; c = k.CurrentClassName; a = k.CurrentAutomationId
+            if (a == 'urlbar-input') if fox else c.startswith('Omnibox'):
+                try: v = k.GetCurrentPattern(10002).QueryInterface(U.IUIAutomationValuePattern).CurrentValue
+                except Exception as x: v = 'SEM VALOR ' + repr(x)
+                return f'n={n} d={d} t={t} v={v!r} foco={k.CurrentHasKeyboardFocus}'
+            if t not in (50030, 50009) and c != 'Chrome_RenderWidgetHostHWND': q.append((k, d + 1))
+    return f'nada em {n}'
 def names(h):
-    e = uia.ElementFromHandle(h)
-    acc = ''
-    try: acc = e.GetCurrentPattern(10018).QueryInterface(U.IUIAutomationLegacyIAccessiblePattern).CurrentName
-    except Exception as x: acc = 'x'
-    return f"title={title(h)!r} name={e.CurrentName!r} legacy={acc!r} fw={e.CurrentFrameworkId} prov={(e.CurrentProviderDescription or '')[:200]!r}"
+    t0 = time.time(); e = uia.ElementFromHandle(h)
+    r = e.FindFirst(U.TreeScope_Children, uia.CreatePropertyCondition(30012, 'BrowserRootView'))
+    fox = cls(h).startswith('Mozilla')
+    return f"title={title(h)!r} raiz={(r.CurrentName if r else None)!r} barra={bar(e, fox)} em {time.time()-t0:.2f}s"
 P = r'C:\Program Files'
 B = {'chrome': P + r'\Google\Chrome\Application\chrome.exe', 'edge': r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'firefox': P + r'\Mozilla Firefox\firefox.exe'}
 which = sys.argv[1]
@@ -53,12 +67,12 @@ def case(label, exe, args, want, full):
     if not h: return
     for wait in (0, 1, 2, 4):
         time.sleep(wait); print('  ', names(h))
-        for _ in range(1): 
-            f = uia.ElementFromHandle(h).FindFirst(U.TreeScope_Subtree, uia.CreatePropertyCondition(30011, 'urlbar-input')) if exe == 'firefox' else None
-            if exe == 'firefox': print('   urlbar-input:', bool(f), f and (f.CurrentControlType, f.CurrentClassName))
-    if full: dump(uia.ElementFromHandle(h))
+    if full and exe == 'firefox': dump(uia.ElementFromHandle(h))
     print('  ', names(h)); sys.stdout.flush()
 if which == 'firefox':
+    for a in (['SkipTermsOfUse', '/t', 'REG_DWORD', '/d', '1'], ['OverrideFirstRunPage', '/d', '']):
+        subprocess.run(['reg', 'add', r'HKLM\SOFTWARE\Policies\Mozilla\Firefox', '/v', *a, '/f'], check=True)
+    subprocess.run(['reg', 'add', r'HKLM\SOFTWARE\Policies\Mozilla\Firefox\UserMessaging', '/v', 'SkipOnboarding', '/t', 'REG_DWORD', '/d', '1', '/f'], check=True)
     case('firefox', 'firefox', ['https://example.org/x'], 'Mozilla', True)
     case('firefox privado', 'firefox', ['-private-window', 'https://example.com'], 'Mozilla', False)
 else:
