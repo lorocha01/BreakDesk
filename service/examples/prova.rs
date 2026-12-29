@@ -21,7 +21,7 @@ mod windows_only {
     use breakdesk_core::identity::Identity;
     use breakdesk_core::input::{InputCmd, InputHandle};
     use breakdesk_core::ipc::{Comeback, ServiceMsg, Unattended};
-    use breakdesk_core::win::{desktop, service};
+    use breakdesk_core::win::{desktop, pipe, service};
     use windows::Win32::UI::HiDpi::*;
 
     fn wait(what: &str, secs: u64, mut ok: impl FnMut() -> bool) -> bool {
@@ -57,6 +57,17 @@ mod windows_only {
                 out.extend(p);
             }
         }
+        // Sketch for the log: brightness, 64 x 18.
+        for y in 0..18 {
+            let line: String = (0..64)
+                .map(|x| {
+                    let i = (y * f.height / 18) * f.stride + (x * f.width / 64) * 4;
+                    let v = f.data[i..i + 3].iter().map(|b| *b as usize).sum::<usize>();
+                    [' ', '.', ':', '+', '*', '#', '@', '@'][v * 7 / 765]
+                })
+                .collect();
+            println!("  |{line}|");
+        }
         std::fs::write(path, out).unwrap();
         seen.len()
     }
@@ -65,11 +76,11 @@ mod windows_only {
         // Same as the session does: opens again after an error.
         for _ in 0..25 {
             let r = open_capturer(0).and_then(|mut c| {
-                let mut colors = 0;
                 for _ in 0..10 {
-                    colors = save(c.capture()?, &Path::new("provas").join(name));
+                    c.capture()?;
                     std::thread::sleep(Duration::from_millis(100));
                 }
+                let colors = save(c.capture()?, &Path::new("provas").join(name));
                 Ok((c.backend(), colors))
             });
             match r {
@@ -125,6 +136,14 @@ mod windows_only {
             let r = service::update(b"MZ", "nada");
             println!("  {r:?}");
             r.is_err()
+        });
+
+        ok &= wait("canal que não é do sistema é recusado", 1, || {
+            let name = r"\\.\pipe\breakdesk-impostor";
+            let mut l = pipe::Listener::new(name, "D:P(A;;GA;;;WD)").unwrap();
+            let twice = pipe::Listener::new(name, "D:P(A;;GA;;;WD)").is_err();
+            let t = std::thread::spawn(move || l.accept().is_ok());
+            pipe::connect(name, true).is_err() && t.join().unwrap() && twice
         });
 
         // Normal desktop, through the helper.

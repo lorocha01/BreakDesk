@@ -1,13 +1,14 @@
 # Publica uma versão: suba o número em desktop/package.json, tauri.conf.json e Cargo.toml e crie a
 # tag vX.Y.Z (no site: Releases → Draft a new release → Choose a tag). Precisa do segredo
-# TAURI_SIGNING_PRIVATE_KEY no repositório. Mudanças no empacotamento só geram, sem publicar.
+# TAURI_SIGNING_PRIVATE_KEY no repositório. Mudanças no empacotamento geram e provam, sem publicar.
+# Nada é publicado antes de instalar e abrir num Windows de verdade (job prova).
 name: release
 
 on:
   push:
     tags: ["v*"]
     branches: ["**"]
-    paths: ["installer/**", "service/**", ".github/workflows/release.yml"]
+    paths: ["installer/**", "service/**", "rust-toolchain.toml", ".github/workflows/release.yml"]
 
 permissions:
   contents: write
@@ -23,9 +24,8 @@ jobs:
       - name: Conferir a tag
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./desktop/package.json').version")"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-gnu
+      - name: Rust da versão fixada (rust-toolchain.toml)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
@@ -38,33 +38,22 @@ jobs:
         working-directory: server
       - name: Gerar os instaladores
         run: installer/windows/build.sh
-      - name: Prova do serviço
-        if: github.ref_type != 'tag'
-        run: |
-          cargo build --release --target x86_64-pc-windows-gnu -p breakdesk-service --example prova
-          cp target/x86_64-pc-windows-gnu/release/examples/prova.exe release/
       - uses: actions/upload-artifact@v4
-        if: github.ref_type != 'tag'
         with:
           name: instaladores
           path: release/*.exe
           retention-days: 7
-      - name: Assinar e publicar
-        if: github.ref_type == 'tag'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions)."; exit 1
-          fi
-          installer/windows/publicar.sh "$(git log -1 --format=%s)"
+      - name: Prova do serviço
+        run: cargo build --release --target x86_64-pc-windows-gnu -p breakdesk-service --example prova
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prova
+          path: target/x86_64-pc-windows-gnu/release/examples/prova.exe
+          retention-days: 7
 
   # Instala de verdade e confere o que só existe no Windows: serviço, telas protegidas, reinício.
   prova:
     needs: windows
-    if: github.ref_type != 'tag'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -73,7 +62,8 @@ jobs:
           sparse-checkout: installer/windows
       - uses: actions/download-artifact@v4
         with:
-          name: instaladores
+          pattern: "{instaladores,prova}"
+          merge-multiple: true
           path: baixado
       - name: Instalar e provar o serviço
         shell: pwsh
@@ -84,3 +74,29 @@ jobs:
           name: provas
           path: provas
           retention-days: 7
+
+  publicar:
+    needs: prova
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: instaladores
+          path: release
+      - name: Assinar e publicar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions)."; exit 1
+          fi
+          installer/windows/publicar.sh "$(git log -1 --format=%s)"

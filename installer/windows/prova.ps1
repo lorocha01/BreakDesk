@@ -21,9 +21,16 @@ $servico = { (Get-Service BreakDesk -ErrorAction SilentlyContinue).Status -eq 'R
 
 Start-Process $instalador -ArgumentList '/S' -Wait
 Conferir 'o instalador cria e inicia o serviço' (Esperar 20 $servico)
-Conferir 'o serviço abre com o Windows' ((Get-Service BreakDesk).StartType -eq 'Automatic')
+Conferir 'o serviço abre com o Windows' ((Get-Service BreakDesk -ErrorAction SilentlyContinue).StartType -eq 'Automatic')
 Conferir 'o servidor abre' (Esperar 60 { try { (Invoke-RestMethod http://localhost:8080/healthz).ok } catch { $false } })
 Conferir 'auxiliar na sessão do usuário' (Esperar 20 { (Get-CimInstance Win32_Process -Filter "Name='BreakDeskService.exe'").CommandLine -match 'helper' })
+
+$p = Start-Process "$pasta\BreakDesk.exe" -PassThru
+Start-Sleep 8
+Conferir 'o aplicativo abre e continua aberto' (-not $p.HasExited)
+if ($p.HasExited) { Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object Id -eq 1000 | Select-Object -First 1 | ForEach-Object Message }
+Stop-Process -Name BreakDesk -Force -ErrorAction SilentlyContinue
+Start-Sleep 1
 
 # No lugar do aplicativo, porque o serviço só atende o BreakDesk.exe da pasta dele.
 Rename-Item "$pasta\BreakDesk.exe" real.exe
@@ -40,7 +47,7 @@ Rename-Item "$pasta\real.exe" BreakDesk.exe
 # sessão 0, que também não tem usuário.
 schtasks /Create /F /TN ProvaLogin /SC ONCE /ST 00:00 /RU SYSTEM /TR "`"$pasta\BreakDeskService.exe`" login" | Out-Null
 schtasks /Run /TN ProvaLogin | Out-Null
-Conferir 'a tela de login se registra no servidor' (Esperar 30 { (Get-Content $log -Raw) -match 'signaling (connected|ready|online)' })
+Conferir 'a tela de login se registra no servidor' (Esperar 30 { (Get-Content $log -Raw -ErrorAction SilentlyContinue) -match 'signaling (connected|ready|online)' })
 schtasks /End /TN ProvaLogin | Out-Null
 schtasks /Delete /F /TN ProvaLogin | Out-Null
 
@@ -53,23 +60,24 @@ Conferir 'a atualização termina' (Esperar 90 { (schtasks /Query /TN ProvaAtual
 Conferir 'o serviço volta depois dela' (Esperar 20 $servico)
 $app = { Get-CimInstance Win32_Process -Filter "Name='BreakDesk.exe'" }
 Conferir 'o aplicativo volta aberto' (Esperar 30 { & $app })
-$dono = Invoke-CimMethod (& $app | Select-Object -First 1) -MethodName GetOwner
-Write-Host "  dono do aplicativo: $($dono.User)"
-Conferir 'com os direitos do usuário, não os do sistema' ($dono.User -eq $env:USERNAME)
+function Dono($processo) { if ($processo) { (Invoke-CimMethod $processo -MethodName GetOwner).User } }
+$dono = Dono (& $app | Select-Object -First 1)
+Write-Host "  dono do aplicativo: $dono"
+Conferir 'com os direitos do usuário, não os do sistema' ($dono -eq $env:USERNAME)
 Conferir 'o servidor volta aberto' (Esperar 60 { try { (Invoke-RestMethod http://localhost:8080/healthz).ok } catch { $false } })
 $node = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object ExecutablePath -like "$pasta*" | Select-Object -First 1
-Conferir 'o servidor é do usuário' ((Invoke-CimMethod $node -MethodName GetOwner).User -eq $env:USERNAME)
+Conferir 'o servidor é do usuário' ((Dono $node) -eq $env:USERNAME)
 Start-Sleep 5
 $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 Write-Host "  Run: $($run | Out-String)"
 Conferir 'o aplicativo passa a abrir com o Windows' ("$run" -match 'BreakDesk')
-$conf = Get-Content "$dados\computador.json" -Raw
+$conf = Get-Content "$dados\computador.json" -Raw -ErrorAction SilentlyContinue
 Conferir 'o aplicativo configurou o serviço' ($conf -and $conf -notmatch '"Prova"')
 Copy-Item "$env:APPDATA\br.com.breakdesk.app\breakdesk.log" provas -ErrorAction SilentlyContinue
-Copy-Item $log provas
+Copy-Item $log provas -ErrorAction SilentlyContinue
 
 Start-Process "$pasta\Desinstalar.exe" -ArgumentList '/S' -Wait
 Conferir 'a desinstalação apaga o serviço' (Esperar 30 { -not (Get-Service BreakDesk -ErrorAction SilentlyContinue) })
 Conferir 'e a chave que ele guardava' (Esperar 10 { -not (Test-Path $dados) })
-Get-Content provas\servico.log
+Get-Content provas\servico.log, provas\breakdesk.log -ErrorAction SilentlyContinue
 if ($falhas) { throw "$falhas falha(s)" }
