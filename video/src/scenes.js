@@ -2,7 +2,7 @@ import {
   THREE, gsap, C, V, col, studio, mat, gloss, box, shadow, rig, canvas, tex, img, rr, rounded, decal, text,
   arrow, laptop, monitor, cursor3D, screens, LOGO, logoXY,
 } from './lib.js';
-import { W, H } from './engine.js';
+import { renderer } from './engine.js';
 
 const TAU = Math.PI * 2;
 const lin = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -290,9 +290,11 @@ export async function build() {
     const pt = label(840, 1080, (q) => {
       q.fillStyle = '#fff'; q.fillRect(0, 0, 840, 1080); q.fillStyle = '#17925f'; q.beginPath(); q.arc(420, 400, 205, 0, 7); q.fill();
       q.strokeStyle = '#fff'; q.lineWidth = 50; q.lineCap = q.lineJoin = 'round'; q.beginPath(); q.moveTo(326, 406); q.lineTo(394, 474); q.lineTo(518, 330); q.stroke();
-      q.fillStyle = '#0d0d0d'; q.textAlign = 'center'; q.font = '700 92px SG'; q.letterSpacing = '-3px'; q.fillText('Página de teste', 420, 770); q.fillStyle = '#6b6b72'; q.letterSpacing = '0px'; q.font = '500 48px Inter'; q.fillText('Impressora da Recepção', 420, 850);
+      q.fillStyle = '#0d0d0d'; q.textAlign = 'center'; q.font = '700 92px SG'; q.letterSpacing = '-3px'; q.fillText('Página de teste', 420, 770);
     });
-    const pp = new THREE.Group(), sheet = box(2.1, 2.7, 0.03, 0.012, mat('#ffffff', { roughness: 0.6, clearcoat: 0 }), 2), pd = decal(pt, 2.1, 2.7); pd.position.z = 0.018; pp.add(sheet, pd); g.add(pp); pp.rotation.x = -0.1; pp.position.set(0, 0, -0.15);
+    const pp = new THREE.Group(), sheet = box(2.1, 2.7, 0.03, 0.012, mat('#ffffff', { roughness: 0.6, clearcoat: 0 }), 2), pd = decal(pt, 2.1, 2.7); pd.position.z = 0.018; pp.add(sheet, pd); g.add(pp);
+    renderer.localClippingEnabled = true; // a folha só existe acima da tampa
+    for (const o of [sheet, pd]) { o.material.clippingPlanes = [new THREE.Plane(V(0, 1, 0), -1.25)]; o.material.clipShadows = true; } pp.rotation.x = -0.1; pp.position.set(0, 0, -0.15);
     [0, 0.25, 0.5, 0.75].forEach((t, i) => tl.fromTo(pp.position, { y: 0.0 + i * 0.52 }, { y: 0.0 + (i + 1) * 0.52, duration: 0.17, ease: 'power2.out', immediateRender: i === 0 }, t + 0.25));
     tl.fromTo(g.scale, { x: 1, y: 1 }, { x: 1.03, y: 0.95, duration: 0.06, yoyo: true, repeat: 7, ease: 'none' }, 0.25);
     tl.fromTo(pp.rotation, { z: 0 }, { z: 0.035, duration: 0.12, yoyo: true, repeat: 1, ease: 'power1.inOut' }, 1.25);
