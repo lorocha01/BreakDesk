@@ -7,7 +7,7 @@ on:
   push:
     tags: ["v*"]
     branches: ["**"]
-    paths: ["installer/**", ".github/workflows/release.yml"]
+    paths: ["installer/**", "service/**", ".github/workflows/release.yml"]
 
 permissions:
   contents: write
@@ -38,6 +38,11 @@ jobs:
         working-directory: server
       - name: Gerar os instaladores
         run: installer/windows/build.sh
+      - name: Prova do serviço
+        if: github.ref_type != 'tag'
+        run: |
+          cargo build --release --target x86_64-pc-windows-gnu -p breakdesk-service --example prova
+          cp target/x86_64-pc-windows-gnu/release/examples/prova.exe release/
       - uses: actions/upload-artifact@v4
         if: github.ref_type != 'tag'
         with:
@@ -55,3 +60,27 @@ jobs:
             echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions)."; exit 1
           fi
           installer/windows/publicar.sh "$(git log -1 --format=%s)"
+
+  # Instala de verdade e confere o que só existe no Windows: serviço, telas protegidas, reinício.
+  prova:
+    needs: windows
+    if: github.ref_type != 'tag'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: installer/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: instaladores
+          path: baixado
+      - name: Instalar e provar o serviço
+        shell: pwsh
+        run: installer/windows/prova.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: provas
+          path: provas
+          retention-days: 7

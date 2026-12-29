@@ -21,6 +21,8 @@ export interface ViewerDeps {
   /** Viewer decided the session must end (security failure, bye, …). */
   onFatal: (reason: string, message?: string) => void;
   onChat: (text: string) => void;
+  /** O host avisou que vai cair e deu um bilhete para voltar. */
+  onComeback: (ticket: string, after: 'restart' | 'login') => void;
   /** Envia uma amostra de qualidade ao servidor (histórico e painel administrativo). */
   sendMetrics?: (m: SessionMetrics) => void;
   /** Configuração "Sempre usar relay (TURN)": só candidatos relay. */
@@ -280,12 +282,16 @@ export class ViewerSession {
           currentMonitor: msg.current,
           permissions: msg.permissions,
           hostName: msg.hostName,
+          loginScreen: !!msg.loginScreen,
           authError: null,
         });
         if (s) this.sendControl({ t: 'quality', preset: s.quality, fps: s.fps });
         this.sendViewport();
         break;
       }
+      case 'comeback':
+        this.deps.onComeback(msg.ticket, msg.after);
+        break;
       case 'monitor_changed':
         patchViewer((v) => ({
           currentMonitor: msg.index,
@@ -319,11 +325,11 @@ export class ViewerSession {
         }));
         break;
       case 'controls': {
-        const { canBlockInput, inputBlocked, volume, display, reason } = msg;
+        const { canBlockInput, inputBlocked, volume, display, restart, reason } = msg;
         // Enquanto o usuário mexe no volume, a resposta (atrasada) do host não puxa o controle de volta.
         const adjusting = Date.now() - this.volumeTouched < 600;
         patchViewer((v) => ({
-          controls: { canBlockInput, inputBlocked, display, volume: adjusting && volume ? (v.controls?.volume ?? volume) : volume },
+          controls: { canBlockInput, inputBlocked, display, restart, volume: adjusting && volume ? (v.controls?.volume ?? volume) : volume },
         }));
         if (reason === 'local_release') notify('warning', t.session.blockReleased, t.session.blockReleasedHint);
         else if (reason === 'failed') notify('error', t.session.controlFailed);
@@ -392,6 +398,11 @@ export class ViewerSession {
   /** Troca a resolução do monitor remoto; sem tamanho, volta à do usuário. */
   setDisplay(size?: [number, number]): void {
     this.sendInput({ t: 'display', size });
+  }
+
+  /** Reinicia o computador remoto; ele responde com o bilhete para voltar. */
+  restartHost(): void {
+    this.sendInput({ t: 'restart' });
   }
 
   selectMonitor(index: number): void {

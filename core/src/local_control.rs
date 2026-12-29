@@ -10,6 +10,11 @@
 use std::any::Any;
 use std::collections::HashSet;
 
+use crate::ipc::Comeback;
+use crate::protocol::RestartSupport;
+use parking_lot::Mutex;
+use std::time::{Duration, Instant};
+
 /// Shortcut that unblocks from the physical keyboard, as shown to the local user.
 pub const RELEASE_HOTKEY: &str = "Ctrl+Alt+L";
 
@@ -43,6 +48,15 @@ pub fn tidy_modes(modes: impl Iterator<Item = Size>) -> Vec<Size> {
 pub type BlockGuard = Box<dyn Any + Send>;
 pub type OnLocalRelease = Box<dyn FnOnce() + Send>;
 
+static RESTART_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Windows is about to restart: no new session until then. Expires in case someone cancels it.
+pub fn restarting() -> bool {
+    RESTART_ASKED
+        .lock()
+        .is_some_and(|t| t.elapsed() < Duration::from_secs(120))
+}
+
 /// Platform operations, behind a trait so the session rules can be tested without Windows.
 /// Every method may block for a few milliseconds: call from a blocking thread.
 pub trait LocalControls: Send + Sync + 'static {
@@ -62,6 +76,14 @@ pub trait LocalControls: Send + Sync + 'static {
     }
     /// Gives every monitor its own resolution back.
     fn restore_displays(&self) {}
+    /// Whether this computer can restart and be reached again without anyone in front of it.
+    fn restart_support(&self) -> RestartSupport {
+        RestartSupport::No
+    }
+    /// Restarts in a few seconds, keeping the ticket for whoever asked.
+    fn restart(&self, _ticket: Comeback) -> anyhow::Result<()> {
+        anyhow::bail!("reinício disponível só com o serviço do BreakDesk")
+    }
 }
 
 /// The real computer.
@@ -93,6 +115,18 @@ impl LocalControls for SystemControls {
     }
     fn restore_displays(&self) {
         crate::win::display::restore();
+    }
+    fn restart_support(&self) -> RestartSupport {
+        match crate::win::service::call(crate::ipc::ServiceMsg::Status) {
+            Ok(s) if s.is_server => RestartSupport::Server,
+            Ok(_) => RestartSupport::Yes,
+            Err(_) => RestartSupport::No,
+        }
+    }
+    fn restart(&self, ticket: Comeback) -> anyhow::Result<()> {
+        crate::win::service::call(crate::ipc::ServiceMsg::Restart(ticket))?;
+        *RESTART_ASKED.lock() = Some(Instant::now());
+        Ok(())
     }
 }
 

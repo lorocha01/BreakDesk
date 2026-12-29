@@ -39,7 +39,10 @@ async function fakeHost(page, server, opts) {
       ws.onmessage = async (ev) => {
         const m = JSON.parse(ev.data);
         H.events.push(m.type);
-        if (m.type === 'incoming') {
+        if (m.type === 'incoming' && H.down) {
+          H.refused = (H.refused || 0) + 1;
+          send({ type: 'reject', sessionId: m.sessionId, reason: 'busy' });
+        } else if (m.type === 'incoming') {
           // O host decide o modo: com senha, a sessão é aceita na hora e liberada pela senha.
           send({
             type: 'accept',
@@ -105,7 +108,7 @@ async function fakeHost(page, server, opts) {
               permissions: { input: true, files: true, chat: true },
             }),
           );
-        const ctl = { canBlockInput: true, inputBlocked: false, volume: { level: 80, muted: false }, display: { current: [1920, 1080], own: [1920, 1080], modes: [[1920, 1080], [1366, 768], [1280, 720]] } };
+        const ctl = { restart: 'yes', canBlockInput: true, inputBlocked: false, volume: { level: 80, muted: false }, display: { current: [1920, 1080], own: [1920, 1080], modes: [[1920, 1080], [1366, 768], [1280, 720]] } };
         const sendControls = (reason) => control.send(JSON.stringify({ t: 'controls', ...ctl, reason }));
         // Atalho usado por quem está no computador remoto.
         H.localRelease = () => {
@@ -127,6 +130,12 @@ async function fakeHost(page, server, opts) {
           if (m.t === 'quality' && !H.controlsSent) {
             H.controlsSent = true;
             sendControls();
+          }
+          if (m.t === 'restart') {
+            // Como o computador de verdade: entrega o bilhete, some e volta aceitando só ele.
+            opts.password = 'bilhete-de-volta';
+            H.down = true;
+            control.send(JSON.stringify({ t: 'comeback', ticket: opts.password, after: 'restart' }));
           }
           if (m.t === 'block_input') {
             ctl.inputBlocked = m.on;
@@ -212,7 +221,8 @@ async function run() {
     }
   };
 
-  for (const scenario of ['attended', 'password']) {
+  const only = process.env.SCENARIOS?.split(',');
+  for (const scenario of only ?? ['attended', 'password', 'restart']) {
     log('=== scenario', scenario);
     const hostCtx = await browser.newContext();
     const hostPage = await hostCtx.newPage();
@@ -394,6 +404,28 @@ async function run() {
       await page.click('[data-testid=stats-button]');
       await page.waitForTimeout(1200);
       await page.screenshot({ path: path.join(OUT, 'e2e-session.png') });
+    }
+
+    if (scenario === 'restart') {
+      await page.click('[data-testid=keys-button]');
+      await page.waitForSelector('[data-testid=restart-button]:not(:disabled)', { timeout: 5000 });
+      await page.screenshot({ path: path.join(OUT, 'e2e-restart-menu.png') });
+      await page.click('[data-testid=restart-button]');
+      await page.waitForSelector('[data-testid=restart-modal]');
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(OUT, 'e2e-restart-confirm.png') });
+      await page.click('[data-testid=restart-confirm]');
+      await page.waitForSelector('[data-testid=comeback-modal]', { timeout: 5000 });
+      check(true, 'waits for the computer that is restarting');
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, 'e2e-restarting.png') });
+      await hostPage.waitForFunction(() => window.__host.refused >= 1, null, { timeout: 45000 });
+      check(!(await page.isVisible('[data-testid=outgoing-modal]')), 'a refused attempt is retried quietly');
+      await hostPage.evaluate(() => (window.__host.down = false));
+      await page.waitForSelector('[data-testid=session-status][data-status=streaming]', { timeout: 30000 });
+      check(!(await page.isVisible('[data-testid=password-input]')), 'came back by itself, without a password');
+      await page.waitForTimeout(1500);
+      check(!(await page.isVisible('[data-testid=comeback-modal]')), 'waiting screen gone');
     }
 
     await page.click('[data-testid=end-session]');

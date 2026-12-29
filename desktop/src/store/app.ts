@@ -129,6 +129,17 @@ export interface ViewerState {
   controls: RemoteControls | null;
   /** fit: monitor inteiro na janela. actual: tamanho real, a imagem acompanha o mouse. */
   zoom: 'fit' | 'actual';
+  /** O computador remoto está na tela de login do Windows. */
+  loginScreen: boolean;
+}
+
+/** Reconexão combinada: o computador remoto reiniciou, ou alguém entrou no Windows. */
+export interface ComebackState {
+  targetId: string;
+  name: string;
+  after: 'restart' | 'login';
+  startedAt: number;
+  failed: boolean;
 }
 
 export interface OutgoingState {
@@ -193,7 +204,7 @@ export interface AppState {
   notifications: Notice[];
   toasts: Toast[];
   recents: RecentDevice[];
-  outgoing: OutgoingState | null;
+  outgoing: OutgoingState | null;  comeback: ComebackState | null;
   viewer: ViewerState | null;
   host: HostState | null;
   incoming: IncomingRequest[];
@@ -229,7 +240,7 @@ export const useApp = create<AppState>(() => ({
   notifications: [],
   toasts: [],
   recents: loadRecents(),
-  outgoing: null,
+  outgoing: null,  comeback: null,
   viewer: null,
   host: null,
   incoming: [],

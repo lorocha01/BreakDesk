@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { defaultSettings, type LocalAuditRow, type Monitor, type Settings } from '../net/protocol';
@@ -27,6 +27,7 @@ const host: HostApi = {
   signal: (sessionId, data) => invoke('host_signal', { sessionId, data }),
   sendChat: (sessionId, text) => invoke('host_send_chat', { sessionId, text }),
   setPermissions: (sessionId, permissions) => invoke('host_set_permissions', { sessionId, permissions }),
+  comebackStatus: () => invoke('comeback_status'),
   approve: (sessionId, permissions) => invoke('host_approve', { sessionId, permissions }),
   stop: (sessionId, reason) => invoke('host_stop', { sessionId, reason }),
   listen: (event, cb) => listen(event, (e) => cb(e.payload)),
@@ -93,25 +94,17 @@ export const tauriPlatform: Platform = {
     else await disable();
   },
   async checkUpdate() {
-    const { check } = await import('@tauri-apps/plugin-updater');
-    const update = await check();
-    if (!update) return { available: false };
+    const found = await invoke<{ version: string; notes?: string } | null>('update_check');
+    if (!found) return { available: false };
     return {
       available: true,
-      version: update.version,
-      notes: update.body,
-      download: async (onProgress) => {
-        let total = 0;
-        let got = 0;
-        await update.download((e) => {
-          if (e.event === 'Started') total = e.data.contentLength ?? 0;
-          else if (e.event === 'Progress') {
-            got += e.data.chunkLength;
-            if (total) onProgress(Math.min(1, got / total));
-          }
-        });
+      ...found,
+      download: (onProgress) => {
+        const progress = new Channel<number>();
+        progress.onmessage = onProgress;
+        return invoke('update_download', { progress });
       },
-      install: () => update.install(),
+      install: () => invoke('update_install'),
     };
   },
   notify(title, body) {

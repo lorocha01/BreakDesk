@@ -4,13 +4,14 @@
 //! Windows: native `SendInput` with physical scancodes and virtual-desktop absolute mouse
 //! coordinates (multi-monitor aware). Other platforms: `enigo` (X11 keycodes via `raw`).
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::mpsc;
 
 use crate::keymap::{self, KeyEntry};
 use crate::protocol::MonitorInfo;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum InputCmd {
     /// Normalized (0..1) position on `monitor`.
     MouseMove {
@@ -85,23 +86,73 @@ impl InputHandle {
 }
 
 fn run(rx: mpsc::Receiver<InputCmd>) {
-    let mut backend: Option<Box<dyn Backend>> = None;
-    let mut held_keys: Vec<String> = vec![];
-    let mut held_buttons: HashSet<u8> = HashSet::new();
-    // DOM wheel deltas are ~100 px per notch; convert to 120-unit notches with remainder carry.
-    let (mut acc_x, mut acc_y) = (0.0f64, 0.0f64);
-
+    let mut local = Injector::default();
+    #[cfg(windows)]
+    let mut relay = crate::win::service::InputRelay::default();
     while let Ok(cmd) = rx.recv() {
-        if backend.is_none() {
-            match make_backend() {
-                Ok(b) => backend = Some(b),
-                Err(e) => {
-                    tracing::error!("input backend unavailable: {e}");
-                    continue;
-                }
+        #[cfg(windows)]
+        {
+            if secure_attention(&cmd) {
+                continue;
+            }
+            if !crate::win::desktop::follows() && relay.send(&cmd) {
+                // Whatever was pressed before the service showed up is released by whoever
+                // pressed it.
+                local.release();
+                continue;
             }
         }
-        let be = backend.as_mut().unwrap();
+        local.handle(cmd);
+    }
+}
+
+/// Windows ignores a simulated Ctrl+Alt+Del: only the service can ask for it.
+#[cfg(windows)]
+fn secure_attention(cmd: &InputCmd) -> bool {
+    let InputCmd::Combo(codes) = cmd else {
+        return false;
+    };
+    let has = |p: &str| codes.iter().any(|c| c.starts_with(p));
+    codes.len() == 3
+        && has("Control")
+        && has("Alt")
+        && has("Delete")
+        && crate::win::service::call(crate::ipc::ServiceMsg::SecureAttention)
+            .map_err(|e| tracing::warn!("Ctrl+Alt+Del: {e:#}"))
+            .is_ok()
+}
+
+/// Turns the commands into system events and remembers what is held down.
+#[derive(Default)]
+pub struct Injector {
+    backend: Option<Box<dyn Backend>>,
+    held_keys: Vec<String>,
+    held_buttons: HashSet<u8>,
+    // DOM wheel deltas are ~100 px per notch; convert to 120-unit notches with remainder carry.
+    acc_x: f64,
+    acc_y: f64,
+}
+
+impl Injector {
+    /// Lets go of whatever is still held down.
+    pub fn release(&mut self) {
+        if !self.held_keys.is_empty() || !self.held_buttons.is_empty() {
+            self.handle(InputCmd::ReleaseAll);
+        }
+    }
+
+    pub fn handle(&mut self, cmd: InputCmd) {
+        #[cfg(windows)]
+        if let Err(e) = crate::win::desktop::attach() {
+            tracing::debug!("input desktop: {e:#}");
+        }
+        if self.backend.is_none() {
+            match make_backend() {
+                Ok(b) => self.backend = Some(b),
+                Err(e) => return tracing::error!("input backend unavailable: {e}"),
+            }
+        }
+        let be = self.backend.as_mut().unwrap();
         match cmd {
             InputCmd::MouseMove { x, y, monitor } => {
                 let (px, py) = to_desktop(x, y, &monitor);
@@ -109,30 +160,30 @@ fn run(rx: mpsc::Receiver<InputCmd>) {
             }
             InputCmd::Button { b, down } => {
                 if b > 2 {
-                    continue;
+                    return;
                 }
                 if down {
-                    held_buttons.insert(b);
+                    self.held_buttons.insert(b);
                 } else {
-                    held_buttons.remove(&b);
+                    self.held_buttons.remove(&b);
                 }
                 be.button(b, down);
             }
             InputCmd::Wheel { dx, dy } => {
                 if !dx.is_finite() || !dy.is_finite() {
-                    continue;
+                    return;
                 }
-                acc_x += dx.clamp(-5000.0, 5000.0) * 1.2;
-                acc_y += dy.clamp(-5000.0, 5000.0) * 1.2;
-                let (sx, sy) = (acc_x.trunc() as i32, acc_y.trunc() as i32);
+                self.acc_x += dx.clamp(-5000.0, 5000.0) * 1.2;
+                self.acc_y += dy.clamp(-5000.0, 5000.0) * 1.2;
+                let (sx, sy) = (self.acc_x.trunc() as i32, self.acc_y.trunc() as i32);
                 // Non-Windows backends scroll in whole notches.
                 let (sx, sy) = if cfg!(windows) {
                     (sx, sy)
                 } else {
                     ((sx / 120) * 120, (sy / 120) * 120)
                 };
-                acc_x -= sx as f64;
-                acc_y -= sy as f64;
+                self.acc_x -= sx as f64;
+                self.acc_y -= sy as f64;
                 if sx != 0 || sy != 0 {
                     be.wheel(sx, sy);
                 }
@@ -140,11 +191,11 @@ fn run(rx: mpsc::Receiver<InputCmd>) {
             InputCmd::Key { code, key, down } => {
                 if let Some(k) = keymap::lookup(&code) {
                     if down {
-                        if !held_keys.contains(&code) {
-                            held_keys.push(code.clone());
+                        if !self.held_keys.contains(&code) {
+                            self.held_keys.push(code.clone());
                         }
                     } else {
-                        held_keys.retain(|c| c != &code);
+                        self.held_keys.retain(|c| c != &code);
                     }
                     be.key(k, down);
                 } else if let Some(ch) = single_char(&key) {
@@ -169,16 +220,16 @@ fn run(rx: mpsc::Receiver<InputCmd>) {
                 be.text(&t);
             }
             InputCmd::ReleaseAll => {
-                for code in held_keys.drain(..).rev() {
+                for code in self.held_keys.drain(..).rev() {
                     if let Some(k) = keymap::lookup(&code) {
                         be.key(k, false);
                     }
                 }
-                for b in held_buttons.drain() {
+                for b in self.held_buttons.drain() {
                     be.button(b, false);
                 }
-                acc_x = 0.0;
-                acc_y = 0.0;
+                self.acc_x = 0.0;
+                self.acc_y = 0.0;
             }
         }
     }

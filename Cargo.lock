@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-core"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -524,6 +524,7 @@ dependencies = [
  "enigo",
  "futures-util",
  "hex",
+ "if-addrs",
  "openh264",
  "parking_lot",
  "rand 0.8.8",
@@ -545,11 +546,10 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-desktop"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "breakdesk-core",
- "if-addrs",
  "parking_lot",
  "serde",
  "serde_json",
@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "breakdesk-relay"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -577,6 +577,23 @@ dependencies = [
  "tokio",
  "turn",
  "webrtc-util",
+]
+
+[[package]]
+name = "breakdesk-service"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "breakdesk-core",
+ "minisign-verify",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "windows 0.62.2",
+ "windows-service",
 ]
 
 [[package]]
@@ -7539,6 +7556,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-service"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "857224b3b211c6f3616921f081ee54721ee3ad2ace2fac6a6337e032f7b4dcf2"
+dependencies = [
+ "bitflags 2.13.2",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

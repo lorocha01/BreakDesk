@@ -1,5 +1,5 @@
 // Atualização automática: procura, baixa em segundo plano e avisa quando está pronta.
-// Instalar é sempre um clique (o Windows pede permissão) e nunca durante uma sessão.
+// Instalar é sempre um clique e nunca durante uma sessão.
 import { t } from '../i18n';
 import { platform } from '../platform';
 import type { UpdateInfo } from '../platform/types';
@@ -7,6 +7,7 @@ import { getApp, notify, setApp, toast } from '../store/app';
 
 const FIRST_CHECK_MS = 15_000;
 const EVERY_MS = 30 * 60_000;
+const INSTALL_MS = 180_000;
 
 let info: UpdateInfo | null = null;
 let busy = false;
@@ -47,11 +48,16 @@ export async function installUpdate(): Promise<void> {
   if (inSession()) return toast('warning', t.update.inSession);
   setApp({ update: { ...u, phase: 'installing' } });
   try {
-    await info.install(); // no sucesso o app fecha aqui
+    await info.install();
+    // O instalador fecha o app. Se ele continuar aberto, algo impediu a instalação.
+    setTimeout(() => failed('o instalador não terminou', t.update.failed), INSTALL_MS);
   } catch (e) {
-    platform.log?.('warn', `instalar ${u.version}: ${String(e)}`);
-    setApp({ update: { ...u, phase: 'ready' } });
-    toast('warning', t.update.refused);
+    failed(String(e), t.update.refused);
+  }
+  function failed(reason: string, text: string) {
+    platform.log?.('warn', `instalar ${u!.version}: ${reason}`);
+    setApp({ update: { ...u!, phase: 'ready' } });
+    toast('warning', text);
   }
 }
 

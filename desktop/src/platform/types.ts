@@ -35,7 +35,7 @@ export interface UpdateInfo {
   notes?: string;
   /** Baixa e confere a assinatura; `onProgress` de 0 a 1. */
   download?: (onProgress: (p: number) => void) => Promise<void>;
-  /** Fecha o app e roda o instalador, que o reabre. Falha se o usuário recusar a permissão. */
+  /** Começa a instalar; o instalador fecha e reabre o app. Falha se o usuário recusar a permissão. */
   install?: () => Promise<void>;
 }
 
@@ -63,6 +63,8 @@ export interface HostApi {
   sendChat(sessionId: string, text: string): Promise<void>;
   setPermissions(sessionId: string, permissions: Permissions): Promise<void>;
   /** O dono aprovou a conexão na tela (modo de aprovação "senha ou clique"). */
+  /** Quem pediu o reinício e pode voltar sem novo aceite; `restarting`: o Windows vai cair já. */
+  comebackStatus(): Promise<{ viewer: string | null; restarting: boolean }>;
   approve(sessionId: string, permissions: Permissions): Promise<void>;
   stop(sessionId: string, reason: string): Promise<void>;
   listen(event: HostEventName, cb: (payload: any) => void): Promise<() => void>;

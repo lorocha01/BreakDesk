@@ -15,7 +15,11 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent, W
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_opener::OpenerExt;
 
+mod service;
+mod update;
+
 use breakdesk_core::auth::{hash_password, AccessKeys, AuthGuard};
+use breakdesk_core::discovery::{self, Server};
 use breakdesk_core::host::{
     ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent,
 };
@@ -109,9 +113,14 @@ impl HostEvents for TauriEvents {
         if ok {
             show_indicator(&self.app);
         }
-        if ok && method == Some("temporary") {
-            let state = self.app.state::<AppState>();
-            state.temp_used.lock().insert(session_id.to_string());
+        let state = self.app.state::<AppState>();
+        match method {
+            Some("temporary") if ok => {
+                state.temp_used.lock().insert(session_id.to_string());
+            }
+            // Good for one return only.
+            Some("comeback") if ok => service::forget_comeback(&state),
+            _ => {}
         }
     }
     fn on_input_blocked(&self, session_id: &str, blocked: bool) {
@@ -299,110 +308,12 @@ fn write_log_in(dir: &std::path::Path, level: &str, message: &str) {
 /// Procura servidores BreakDesk na rede local: broadcast UDP "BREAKDESK_DISCOVER_V1" na porta 41234
 /// (limitado + direcionado por interface + loopback) e coleta as respostas unicast.
 #[tauri::command]
-async fn discover_servers(timeout_ms: Option<u64>) -> CmdResult<Vec<serde_json::Value>> {
+async fn discover_servers(timeout_ms: Option<u64>) -> CmdResult<Vec<Server>> {
     let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(1500).clamp(300, 5000));
-    tokio::task::spawn_blocking(move || discover_blocking(timeout))
+    tokio::task::spawn_blocking(move || discovery::find(timeout))
         .await
         .map_err(err)?
         .map_err(err)
-}
-
-fn discover_blocking(timeout: std::time::Duration) -> anyhow::Result<Vec<serde_json::Value>> {
-    use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
-    const PORT: u16 = 41234;
-    let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
-    sock.set_broadcast(true)?;
-    let probe = b"BREAKDESK_DISCOVER_V1";
-    let mut targets: Vec<Ipv4Addr> = vec![Ipv4Addr::LOCALHOST, Ipv4Addr::BROADCAST];
-    if let Ok(ifaces) = if_addrs::get_if_addrs() {
-        for i in ifaces {
-            if let if_addrs::IfAddr::V4(v4) = i.addr {
-                if v4.ip.is_loopback() {
-                    continue;
-                }
-                let b = v4
-                    .broadcast
-                    .unwrap_or_else(|| Ipv4Addr::from(u32::from(v4.ip) | !u32::from(v4.netmask)));
-                if !targets.contains(&b) {
-                    targets.push(b);
-                }
-            }
-        }
-    }
-    for t in &targets {
-        let _ = sock.send_to(probe, SocketAddrV4::new(*t, PORT));
-    }
-    let deadline = std::time::Instant::now() + timeout;
-    // (id do servidor, url, é_localhost)
-    // (id do servidor, url, é_localhost, endereço público)
-    let mut found: Vec<(String, String, bool, Option<String>)> = Vec::new();
-    let mut buf = [0u8; 512];
-    loop {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            break;
-        }
-        sock.set_read_timeout(Some(left.max(std::time::Duration::from_millis(5))))?;
-        let (n, from) = match sock.recv_from(&mut buf) {
-            Ok(r) => r,
-            // No Windows, a procura enviada a uma porta fechada (ex.: 127.0.0.1 sem servidor)
-            // volta como WSAECONNRESET; isso não pode encerrar a escuta das respostas da rede.
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::ConnectionReset
-                        | std::io::ErrorKind::ConnectionRefused
-                        | std::io::ErrorKind::Interrupted
-                ) =>
-            {
-                continue
-            }
-            Err(_) => break,
-        };
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else {
-            continue;
-        };
-        if v.get("breakdesk").and_then(|x| x.as_u64()) != Some(1) {
-            continue;
-        }
-        let Some(port) = v.get("port").and_then(|x| x.as_u64()) else {
-            continue;
-        };
-        let id = v
-            .get("id")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .to_string();
-        let local = from.ip().is_loopback();
-        let host = if local {
-            "localhost".to_string()
-        } else {
-            from.ip().to_string()
-        };
-        let url = format!("http://{host}:{port}");
-        // Só aceita endereço público https:// (anunciado pelo PC servidor com acesso pela internet).
-        let public_url = v
-            .get("publicUrl")
-            .and_then(|x| x.as_str())
-            .filter(|u| u.starts_with("https://") && u.len() < 256)
-            .map(str::to_string);
-        if !found.iter().any(|f| f.1 == url) {
-            found.push((id, url, local, public_url));
-        }
-    }
-    // Ordem canônica: menor id primeiro (todos os computadores escolhem o mesmo servidor);
-    // para o mesmo servidor, o endereço localhost vem antes. Um endereço por servidor.
-    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.2.cmp(&a.2)));
-    let mut out: Vec<serde_json::Value> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
-    for (id, url, _, public_url) in found {
-        if !id.is_empty() && seen.contains(&id) {
-            continue;
-        }
-        seen.push(id.clone());
-        out.push(json!({"url": url, "id": id, "publicUrl": public_url}));
-    }
-    Ok(out)
 }
 
 #[tauri::command]
@@ -454,6 +365,7 @@ fn settings_set(
             }),
         );
     }
+    service::configure(&state);
     Ok(saved)
 }
 
@@ -500,6 +412,7 @@ async fn security_set_permanent_password(
     state
         .store
         .audit("permanent_password_set", None, None, json!({}));
+    service::configure(&state);
     Ok(state.store.load_settings())
 }
 
@@ -515,6 +428,7 @@ fn security_clear_permanent_password(state: State<'_, AppState>) -> CmdResult<Se
     state
         .store
         .audit("permanent_password_cleared", None, None, json!({}));
+    service::configure(&state);
     Ok(state.store.load_settings())
 }
 
@@ -560,7 +474,8 @@ async fn host_start(
     let settings = state.store.load_settings();
     let approval = settings.access.approval_mode;
     let allow_click = approval == ApprovalMode::Both;
-    if mode == SessionMode::Password {
+    let back = state.access.comeback_viewer().as_deref() == Some(viewer.device_id.as_str());
+    if mode == SessionMode::Password && !back {
         if approval == ApprovalMode::Click {
             return Err("Este computador só aceita conexões aprovadas na tela".into());
         }
@@ -593,6 +508,7 @@ async fn host_start(
         store: Some(state.store.clone()),
         input: state.input.clone(),
         controls: Arc::new(SystemControls),
+        login_screen: false,
     };
     let previous = state.sessions.lock().await.remove(&session_id);
     if let Some(p) = previous {
@@ -860,8 +776,11 @@ pub fn run() {
     }
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Windows (or the service) opening it at logon is not someone asking to see it.
+            if !args.iter().any(|a| a == "--minimized") {
+                show_main(app)
+            }
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -898,6 +817,8 @@ pub fn run() {
             };
             apply_access(&state, &settings);
             app.manage(state);
+            app.manage(update::Updates::default());
+            service::start(app.handle());
             // As janelas só são criadas DEPOIS de o estado existir: no Windows o WebView2
             // carrega rápido e chamaria os comandos antes do `.manage()` (corrida na inicialização).
             for cfg in app.config().app.windows.clone() {
@@ -950,6 +871,10 @@ pub fn run() {
             dl_abort,
             discover_servers,
             app_log,
+            service::comeback_status,
+            update::update_check,
+            update::update_download,
+            update::update_install,
         ])
         .run(context)
         .expect("error while running BreakDesk");

@@ -25,10 +25,10 @@ if [ -z "${SKIP_APP_BUILD:-}" ]; then
     cargo build --release --target x86_64-pc-windows-gnu -p breakdesk-desktop --features tauri/custom-protocol)
 fi
 (cd "$ROOT" && CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
-  cargo build --release --target x86_64-pc-windows-gnu -p breakdesk-relay)
+  cargo build --release --target x86_64-pc-windows-gnu -p breakdesk-relay -p breakdesk-service)
 REL="$ROOT/target/x86_64-pc-windows-gnu/release"
 cp "$REL/breakdesk.exe" "$STAGE/app/BreakDesk.exe"
-cp "$REL/WebView2Loader.dll" "$STAGE/app/"
+cp "$REL/BreakDeskService.exe" "$REL/WebView2Loader.dll" "$STAGE/app/"
 cp "$MINGW_RT/libstdc++-6.dll" "$MINGW_RT/libgcc_s_seh-1.dll" "$STAGE/app/"
 cp "$ROOT/desktop/src-tauri/icons/icon.ico" "$STAGE/breakdesk.ico"
 

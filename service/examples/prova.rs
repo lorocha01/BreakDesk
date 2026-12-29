@@ -1,0 +1,177 @@
+//! Checks the installed service on a real Windows, from the place of the app: the service only
+//! talks to a program called BreakDesk.exe in its own folder (see `prova` in
+//! .github/workflows/release.yml, which puts this one there for a moment). It locks the screen
+//! and asks for a restart, cancelling it right after: not for a computer in use.
+
+#[cfg(not(windows))]
+fn main() {}
+
+#[cfg(windows)]
+fn main() {
+    windows_only::run();
+}
+
+#[cfg(windows)]
+mod windows_only {
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    use breakdesk_core::capture::{open_capturer, Frame};
+    use breakdesk_core::convert::PixelOrder;
+    use breakdesk_core::identity::Identity;
+    use breakdesk_core::input::{InputCmd, InputHandle};
+    use breakdesk_core::ipc::{Comeback, ServiceMsg, Unattended};
+    use breakdesk_core::win::{desktop, service};
+    use windows::Win32::UI::HiDpi::*;
+
+    fn wait(what: &str, secs: u64, mut ok: impl FnMut() -> bool) -> bool {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while Instant::now() < end {
+            if ok() {
+                println!("PASS {what}");
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        println!("FAIL {what}");
+        false
+    }
+
+    /// Different values in the image: a black frame has one.
+    fn save(f: &Frame, path: &Path) -> usize {
+        let (w, h) = (f.width as u32, f.height as u32);
+        let mut out = b"BM".to_vec();
+        for v in [54 + w * h * 4, 0, 54, 40, w, h.wrapping_neg()] {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend([1, 0, 32, 0]);
+        out.extend([0; 24]);
+        let mut seen = std::collections::HashSet::new();
+        for row in f.data.chunks(f.stride).take(f.height) {
+            for p in row[..f.width * 4].chunks(4) {
+                let p = match f.order {
+                    PixelOrder::Bgra => [p[0], p[1], p[2], 255],
+                    _ => [p[2], p[1], p[0], 255],
+                };
+                seen.insert(p);
+                out.extend(p);
+            }
+        }
+        std::fs::write(path, out).unwrap();
+        seen.len()
+    }
+
+    fn shot(name: &str) -> bool {
+        // Same as the session does: opens again after an error.
+        for _ in 0..25 {
+            let r = open_capturer(0).and_then(|mut c| {
+                let mut colors = 0;
+                for _ in 0..10 {
+                    colors = save(c.capture()?, &Path::new("provas").join(name));
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Ok((c.backend(), colors))
+            });
+            match r {
+                Ok((backend, colors)) => {
+                    println!("  {name}: {backend}, {colors} cores");
+                    if colors > 1 {
+                        return true;
+                    }
+                }
+                Err(e) => println!("  {name}: {e:#}"),
+            }
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        false
+    }
+
+    fn locked() -> bool {
+        desktop::input_desktop().as_deref() != Some("Default")
+    }
+
+    pub fn run() {
+        std::fs::create_dir_all("provas").unwrap();
+        let _ =
+            unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let mut ok = true;
+        ok &= wait("o serviço responde", 20, || {
+            match service::call(ServiceMsg::Status) {
+                Ok(s) => {
+                    println!("  versão {}, servidor: {}", s.version, s.is_server);
+                    true
+                }
+                Err(e) => {
+                    println!("  {e:#}");
+                    false
+                }
+            }
+        });
+
+        let key = Identity::from_seed([7; 32]).export();
+        ok &= wait("recebe a configuração", 1, || {
+            service::call(ServiceMsg::Configure(Unattended {
+                key: key.clone(),
+                server_url: "http://localhost:8080".into(),
+                name: "Prova".into(),
+                permanent_hash: Some("$argon2id$prova".into()),
+                allowed_device_ids: vec![],
+                force_relay: false,
+                fps: 30,
+            }))
+            .is_ok()
+        });
+        ok &= wait("recusa atualização sem assinatura", 1, || {
+            let r = service::update(b"MZ", "nada");
+            println!("  {r:?}");
+            r.is_err()
+        });
+
+        // Normal desktop, through the helper.
+        ok &= wait("captura da área de trabalho", 1, || {
+            shot("1-area-de-trabalho.bmp")
+        });
+        let mut relay = service::InputRelay::default();
+        ok &= wait("o auxiliar recebe o mouse e o teclado", 10, || {
+            relay.send(&InputCmd::ReleaseAll)
+        });
+
+        // Ctrl+Alt+Del leads to a protected screen.
+        let input = InputHandle::spawn();
+        let sas = ["ControlLeft", "AltLeft", "Delete"].map(String::from);
+        input.send(InputCmd::Combo(sas.to_vec()));
+        ok &= wait("Ctrl+Alt+Del abre a tela protegida", 10, locked);
+        ok &= wait("imagem da tela protegida", 1, || shot("2-ctrl-alt-del.bmp"));
+        input.send(InputCmd::Combo(vec!["Escape".into()]));
+        ok &= wait(
+            "o teclado funciona na tela protegida (Esc sai dela)",
+            10,
+            || !locked(),
+        );
+
+        unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.unwrap();
+        ok &= wait("computador bloqueado", 10, locked);
+        ok &= wait("imagem da tela de bloqueio", 1, || shot("3-bloqueio.bmp"));
+        input.send(InputCmd::Combo(vec!["Enter".into()]));
+        std::thread::sleep(Duration::from_secs(2));
+        ok &= wait("imagem depois do Enter", 1, || shot("4-senha.bmp"));
+
+        let (_, record) = Comeback::issue("111222333");
+        let asked = service::call(ServiceMsg::Restart(record.clone()));
+        let undone = std::process::Command::new("shutdown").arg("/a").status();
+        println!(
+            "  reiniciar: {:?}; cancelar: {undone:?}",
+            asked.as_ref().err()
+        );
+        ok &= wait("pede o reinício ao Windows", 1, || {
+            asked.is_ok() && undone.as_ref().is_ok_and(|s| s.success())
+        });
+        let kept = || service::call(ServiceMsg::Comeback).unwrap().comeback;
+        ok &= wait("guarda o bilhete de volta", 1, || {
+            kept() == Some(record.clone())
+        });
+        service::call(ServiceMsg::ForgetComeback).unwrap();
+        ok &= wait("esquece o bilhete", 1, || kept().is_none());
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+}

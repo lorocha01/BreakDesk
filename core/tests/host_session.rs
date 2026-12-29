@@ -16,10 +16,13 @@ use breakdesk_core::host::{
     ChatMessage, HostConfig, HostEvents, HostSession, HostState, TransferEvent,
 };
 use breakdesk_core::input::InputHandle;
+use breakdesk_core::ipc::Comeback;
 use breakdesk_core::local_control::{
     BlockGuard, Display, LocalControls, OnLocalRelease, SystemControls, Volume,
 };
-use breakdesk_core::protocol::{IceCandidate, Permissions, QualityPreset, SessionMode, SignalData};
+use breakdesk_core::protocol::{
+    IceCandidate, Permissions, QualityPreset, RestartSupport, SessionMode, SignalData,
+};
 
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
@@ -263,6 +266,7 @@ async fn unattended_session_end_to_end() {
             store: None,
             input: InputHandle::spawn(),
             controls: Arc::new(SystemControls),
+            login_screen: false,
         },
         Arc::new(Sink(ev_tx)),
     );
@@ -473,6 +477,7 @@ fn password_session_with(
             store: None,
             input: InputHandle::spawn(),
             controls,
+            login_screen: false,
         },
         Arc::new(Sink(ev_tx)),
     )
@@ -565,6 +570,7 @@ struct FakeControls {
     volume: Mutex<Option<Volume>>,
     /// Changed resolution (`None`: the user's own).
     display: Mutex<Option<(u32, u32)>>,
+    restart: Mutex<Option<Comeback>>,
 }
 
 struct FakeGuard(Arc<Mutex<bool>>);
@@ -617,6 +623,13 @@ impl LocalControls for FakeControls {
     }
     fn restore_displays(&self) {
         *self.display.lock().unwrap() = None;
+    }
+    fn restart_support(&self) -> RestartSupport {
+        RestartSupport::Yes
+    }
+    fn restart(&self, ticket: Comeback) -> anyhow::Result<()> {
+        *self.restart.lock().unwrap() = Some(ticket);
+        Ok(())
     }
 }
 
@@ -711,6 +724,59 @@ async fn local_controls_session() {
         }
     }
     assert_eq!(seen, [true, false, true, false, true, false]);
+    session.stop("test").await;
+}
+
+/// Restart: needs the input permission, and the ticket opens the next session once Windows is
+/// back, even on a computer that accepts no password.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_and_come_back() {
+    let fake = Arc::new(FakeControls::default());
+    let access = Arc::new(AccessKeys::new(8));
+    let pw = access.temp().unwrap();
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = password_session_with("s-restart", access, false, ev_tx, fake.clone());
+    let (_viewer, control, _files, mut dc_rx, _rtp) = connect_viewer(&session, &mut ev_rx).await;
+    let send = |v: Value| {
+        let control = control.clone();
+        async move { control.send_text(v.to_string()).await.unwrap() }
+    };
+    next_text(&mut dc_rx, "control", "auth_required").await;
+    send(json!({"t":"restart"})).await;
+    send(json!({"t":"auth","password":pw})).await;
+    let c = next_text(&mut dc_rx, "control", "controls").await;
+    assert_eq!(c["restart"], "yes");
+    session
+        .set_permissions(Permissions {
+            input: false,
+            ..Default::default()
+        })
+        .await;
+    send(json!({"t":"restart"})).await;
+    send(json!({"t":"ping","id":1,"ts":1})).await;
+    next_text(&mut dc_rx, "control", "pong").await;
+    assert!(fake.restart.lock().unwrap().is_none(), "not allowed yet");
+    session.set_permissions(Permissions::default()).await;
+
+    send(json!({"t":"restart"})).await;
+    let c = next_text(&mut dc_rx, "control", "comeback").await;
+    assert_eq!(c["after"], "restart");
+    let ticket = c["ticket"].as_str().unwrap().to_string();
+    session.stop("test").await;
+
+    let access = Arc::new(AccessKeys::new(8));
+    access.configure(false, false, 8);
+    access.set_comeback(fake.restart.lock().unwrap().take());
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+    let session = password_session("s-back", access, false, ev_tx);
+    let (_viewer, control, _files, mut dc_rx, _rtp) = connect_viewer(&session, &mut ev_rx).await;
+    next_text(&mut dc_rx, "control", "auth_required").await;
+    control
+        .send_text(json!({"t":"auth","password":ticket}).to_string())
+        .await
+        .unwrap();
+    let r = next_text(&mut dc_rx, "control", "auth_result").await;
+    assert_eq!(r["ok"], true);
     session.stop("test").await;
 }
 

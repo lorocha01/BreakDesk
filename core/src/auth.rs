@@ -12,6 +12,9 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::ipc::Comeback;
+use crate::protocol::now_ms;
+
 pub const MAX_FAILURES: u32 = 5;
 pub const BLOCK_FOR: Duration = Duration::from_secs(15 * 60);
 
@@ -63,6 +66,30 @@ fn ct_eq(a: &str, b: &str) -> bool {
 pub enum PasswordKind {
     Temporary,
     Permanent,
+    /// Coming back after a restart that this same viewer asked for.
+    Comeback,
+}
+
+pub const COMEBACK_FOR: Duration = Duration::from_secs(30 * 60);
+
+impl Comeback {
+    /// New ticket for `viewer_id`: the secret to hand over and the record to keep.
+    pub fn issue(viewer_id: &str) -> (String, Self) {
+        let mut raw = [0u8; 32];
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut raw);
+        let ticket = hex::encode(raw);
+        let record = Self {
+            viewer_id: viewer_id.into(),
+            // 256 random bits: a plain hash is enough, there is nothing to guess.
+            hash: hex::encode(Sha256::digest(ticket.as_bytes())),
+            expires_ms: now_ms() + COMEBACK_FOR.as_millis() as i64,
+        };
+        (ticket, record)
+    }
+
+    pub fn is_valid(&self) -> bool {
+        now_ms() < self.expires_ms
+    }
 }
 
 /// Passwords currently accepted by this host (a snapshot of [`AccessKeys`]).
@@ -70,11 +97,12 @@ pub enum PasswordKind {
 pub struct Credentials {
     pub temp: Option<String>,
     pub permanent_hash: Option<String>,
+    pub comeback_hash: Option<String>,
 }
 
 impl Credentials {
     pub fn is_empty(&self) -> bool {
-        self.temp.is_none() && self.permanent_hash.is_none()
+        self.temp.is_none() && self.permanent_hash.is_none() && self.comeback_hash.is_none()
     }
 
     /// Checks the temporary password first (cheap, constant time), then the permanent one.
@@ -86,6 +114,11 @@ impl Credentials {
         if let Some(t) = &self.temp {
             if ct_eq(t, password) {
                 return Some(PasswordKind::Temporary);
+            }
+        }
+        if let Some(h) = &self.comeback_hash {
+            if ct_eq(h, &hex::encode(Sha256::digest(password.as_bytes()))) {
+                return Some(PasswordKind::Comeback);
             }
         }
         if let Some(h) = &self.permanent_hash {
@@ -111,6 +144,7 @@ struct KeysInner {
     use_temp: bool,
     permanent_hash: Option<String>,
     use_permanent: bool,
+    comeback: Option<Comeback>,
 }
 
 impl Default for AccessKeys {
@@ -128,6 +162,7 @@ impl AccessKeys {
                 use_temp: true,
                 permanent_hash: None,
                 use_permanent: true,
+                comeback: None,
             }),
         }
     }
@@ -165,7 +200,30 @@ impl AccessKeys {
         k.use_temp.then(|| k.temp.clone())
     }
 
-    /// Passwords accepted right now.
+    pub fn set_comeback(&self, c: Option<Comeback>) {
+        self.inner.lock().comeback = c;
+    }
+
+    /// Viewer that may come back without a new approval, if any.
+    pub fn comeback_viewer(&self) -> Option<String> {
+        let k = self.inner.lock();
+        let c = k.comeback.as_ref().filter(|c| c.is_valid());
+        c.map(|c| c.viewer_id.clone())
+    }
+
+    /// Passwords accepted right now from this viewer.
+    pub fn credentials_for(&self, viewer_id: &str) -> Credentials {
+        let mut c = self.credentials();
+        let k = self.inner.lock();
+        c.comeback_hash = k
+            .comeback
+            .as_ref()
+            .filter(|t| t.viewer_id == viewer_id && t.is_valid())
+            .map(|t| t.hash.clone());
+        c
+    }
+
+    /// Passwords accepted right now, whoever the viewer is.
     pub fn credentials(&self) -> Credentials {
         let k = self.inner.lock();
         Credentials {
@@ -175,6 +233,7 @@ impl AccessKeys {
             } else {
                 None
             },
+            comeback_hash: None,
         }
     }
 }
@@ -285,6 +344,7 @@ mod tests {
         Credentials {
             temp: None,
             permanent_hash: Some(h.to_string()),
+            comeback_hash: None,
         }
     }
     const OK_PERM: AuthOutcome = AuthOutcome::Ok {
@@ -335,6 +395,28 @@ mod tests {
         // changing the length renews it
         k.configure(true, false, 10);
         assert_eq!(k.temp().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn comeback_ticket_is_only_for_who_asked_and_expires() {
+        let k = AccessKeys::new(8);
+        k.configure(false, false, 8);
+        let (ticket, record) = Comeback::issue("111222333");
+        assert!(!record.hash.contains(&ticket));
+        k.set_comeback(Some(record.clone()));
+        assert_eq!(k.comeback_viewer().as_deref(), Some("111222333"));
+        let kind = |viewer: &str, t: &str| k.credentials_for(viewer).verify(t);
+        assert_eq!(kind("111222333", &ticket), Some(PasswordKind::Comeback));
+        assert_eq!(kind("111222333", &record.hash), None);
+        assert_eq!(kind("999888777", &ticket), None);
+        assert!(k.credentials().is_empty());
+
+        k.set_comeback(Some(Comeback {
+            expires_ms: now_ms() - 1,
+            ..record
+        }));
+        assert_eq!(k.comeback_viewer(), None);
+        assert_eq!(kind("111222333", &ticket), None);
     }
 
     #[test]

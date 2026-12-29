@@ -3,7 +3,7 @@ import { useApp } from './store/app';
 import { controller } from './session/controller';
 import { Shell } from './screens/Shell';
 import { SessionView } from './screens/SessionView';
-import { IncomingModal, OutgoingModal, SecurityAlertModal } from './screens/Modals';
+import { ComebackModal, IncomingModal, OutgoingModal, SecurityAlertModal } from './screens/Modals';
 import { Toasts } from './components/Toasts';
 import { BrandMark } from './components/ui';
 
@@ -40,6 +40,7 @@ export function App() {
       {hasViewer ? <SessionView /> : <Shell />}
       <IncomingModal />
       <OutgoingModal />
+      <ComebackModal />
       <SecurityAlertModal />
       <Toasts />
     </>

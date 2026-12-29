@@ -1,4 +1,5 @@
-//! Device identity: a persistent Ed25519 key pair. The private key never leaves this module.
+//! Device identity: a persistent Ed25519 key pair. The private key leaves this module only for the
+//! Windows service, so the login screen answers with the same ID.
 
 use anyhow::{anyhow, Context, Result};
 use base64::engine::general_purpose::STANDARD as B64;
@@ -19,20 +20,24 @@ impl Identity {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         let path = dir.join(KEY_FILE);
         if path.exists() {
-            let txt = std::fs::read_to_string(&path)?;
-            let raw = B64
-                .decode(txt.trim())
-                .context("device.key is not valid base64")?;
-            let seed: [u8; 32] = raw
-                .try_into()
-                .map_err(|_| anyhow!("device.key must hold 32 bytes"))?;
-            return Ok(Self {
-                key: SigningKey::from_bytes(&seed),
-            });
+            return Self::import(&std::fs::read_to_string(&path)?);
         }
         let key = SigningKey::generate(&mut rand::rngs::OsRng);
         write_private(&path, B64.encode(key.to_bytes()).as_bytes())?;
         Ok(Self { key })
+    }
+
+    /// Same format as `device.key`. For the service of this computer only.
+    pub fn export(&self) -> String {
+        B64.encode(self.key.to_bytes())
+    }
+
+    pub fn import(key: &str) -> Result<Self> {
+        let raw = B64.decode(key.trim()).context("device key")?;
+        let seed = raw
+            .try_into()
+            .map_err(|_| anyhow!("device.key must hold 32 bytes"))?;
+        Ok(Self::from_seed(seed))
     }
 
     pub fn from_seed(seed: [u8; 32]) -> Self {

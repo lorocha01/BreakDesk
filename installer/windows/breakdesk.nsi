@@ -2,6 +2,8 @@
 ; - Instala o aplicativo e, opcionalmente, o servidor da rede local.
 ; - Cria as regras do Windows Defender Firewall NA INSTALAÇÃO (um único "Sim" de administrador),
 ;   para que o Windows nunca mais pergunte sobre o Firewall.
+; - Instala o serviço (BreakDeskService.exe): telas de administrador, de bloqueio e de login,
+;   reinício e atualização sem pedir administrador. Ver docs/SERVICO.md.
 ; - Instala o WebView2 se estiver faltando (Windows 10 antigo).
 ; Gerado por installer/windows/build.sh (que prepara a pasta "staging").
 
@@ -84,9 +86,14 @@ Section "BreakDesk (aplicativo)" SecApp
     nexo_fica:
   ${EndIf}
   ; Fecha uma versão aberta para poder substituir os arquivos.
+  ${If} ${FileExists} "$INSTDIR\BreakDeskService.exe"
+    nsExec::Exec '"$INSTDIR\BreakDeskService.exe" stop'
+    nsExec::Exec 'taskkill /IM BreakDeskService.exe /F'
+  ${EndIf}
   nsExec::Exec 'taskkill /IM BreakDesk.exe /F'
   SetOutPath "$INSTDIR"
   File "staging\app\BreakDesk.exe"
+  File "staging\app\BreakDeskService.exe"
   File "staging\app\*.dll"
   File "staging\breakdesk.ico"
 
@@ -103,6 +110,7 @@ Section "BreakDesk (aplicativo)" SecApp
 
   DetailPrint "Liberando o BreakDesk no Firewall do Windows..."
   !insertmacro FirewallRule "BreakDesk" "$INSTDIR\BreakDesk.exe"
+  !insertmacro FirewallRule "BreakDesk Servico" "$INSTDIR\BreakDeskService.exe"
 
   CreateDirectory "$SMPROGRAMS\BreakDesk"
   CreateShortcut "$SMPROGRAMS\BreakDesk\BreakDesk.lnk" "$INSTDIR\BreakDesk.exe" "" "$INSTDIR\breakdesk.ico"
@@ -143,8 +151,21 @@ Section ${SERVER_OPT} "Servidor BreakDesk (apenas 1 computador da rede)" SecServ
 SectionEnd
 
 
-Section "-Abrir servidor ao final"
-  ${If} ${SectionIsSelected} ${SecServer}
+Section "-Serviço e servidor ao final"
+  ; Depois de todos os arquivos no lugar: ao iniciar, o serviço pode reabrir o aplicativo.
+  DetailPrint "Iniciando o serviço do BreakDesk..."
+  nsExec::Exec '"$INSTDIR\BreakDeskService.exe" install'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "O serviço não iniciou (código $0). O BreakDesk funciona sem ele, com menos recursos."
+  ${EndIf}
+  ; Instalado pelo serviço, este instalador roda como SYSTEM: é o serviço que abre o servidor,
+  ; na conta do usuário.
+  ${GetParameters} $1
+  ClearErrors
+  ${GetOptions} $1 "/SERVICE" $2
+  ${If} ${Errors}
+  ${AndIf} ${SectionIsSelected} ${SecServer}
     Exec '"$WINDIR\explorer.exe" "$INSTDIR\Servidor\Iniciar servidor BreakDesk.bat"'
   ${EndIf}
 SectionEnd
@@ -171,7 +192,8 @@ Function AbrirBreakDesk
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\BreakDesk.exe"'
 FunctionEnd
 
-; Atualização automática (/S /UPDATE /R): reabre o aplicativo.
+; Atualização automática sem o serviço (/S /UPDATE /R): reabre o aplicativo. Com ele (/S /UPDATE
+; /SERVICE), quem reabre é o serviço.
 Function .onInstSuccess
   ${GetParameters} $0
   ${GetOptions} $0 "/R" $1
@@ -187,10 +209,14 @@ FunctionEnd
 
 Section "Uninstall"
   SetRegView 64
+  ; Para e apaga o serviço, com a chave deste computador que ele guardava.
+  nsExec::Exec '"$INSTDIR\BreakDeskService.exe" uninstall'
+  nsExec::Exec 'taskkill /IM BreakDeskService.exe /F'
   nsExec::Exec 'taskkill /IM BreakDesk.exe /F'
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
   nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk"'
+  nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk Servico"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk Servidor"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk Relay"'
   Delete "$DESKTOP\BreakDesk.lnk"
@@ -199,6 +225,7 @@ Section "Uninstall"
   RMDir /r "$SMPROGRAMS\BreakDesk"
   RMDir /r /REBOOTOK "$INSTDIR\Servidor"
   Delete "$INSTDIR\BreakDesk.exe"
+  Delete "$INSTDIR\BreakDeskService.exe"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\breakdesk.ico"
   Delete "$INSTDIR\Desinstalar.exe"

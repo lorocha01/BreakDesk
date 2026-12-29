@@ -40,12 +40,13 @@ use webrtc::rtp_transceiver::RTCPFeedback;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
 use webrtc::track::track_local::TrackLocal;
 
-use crate::auth::{AccessKeys, AuthGuard, AuthOutcome, PasswordKind};
+use crate::auth::{AccessKeys, AuthGuard, AuthOutcome, Credentials, PasswordKind};
 use crate::input::{InputCmd, InputHandle};
+use crate::ipc::Comeback;
 use crate::local_control::{BlockGuard, LocalControls};
 use crate::protocol::{
-    now_ms, random_id, ControlIn, ControlOut, DisplayInfo, IceCandidate, IceServer, Permissions,
-    QualityPreset, SessionMode, SignalData, VolumeInfo,
+    now_ms, random_id, ComebackAfter, ControlIn, ControlOut, DisplayInfo, IceCandidate, IceServer,
+    Permissions, QualityPreset, RestartSupport, SessionMode, SignalData, VolumeInfo,
 };
 use crate::settings::Store;
 use files::{FilesMsg, FilesState};
@@ -112,7 +113,7 @@ pub trait HostEvents: Send + Sync + 'static {
     fn on_state(&self, session_id: &str, state: HostState, detail: Option<String>);
     fn on_chat(&self, session_id: &str, msg: ChatMessage);
     fn on_transfer(&self, session_id: &str, ev: TransferEvent);
-    /// `method`: `"temporary"`, `"permanent"` (password kinds) or `"click"` when `ok`.
+    /// `method`: `"temporary"`, `"permanent"`, `"comeback"` (password kinds) or `"click"` when `ok`.
     fn on_auth(&self, session_id: &str, ok: bool, viewer_id: &str, method: Option<&str>);
     /// The viewer blocked (or something unblocked) the physical mouse and keyboard.
     fn on_input_blocked(&self, _session_id: &str, _blocked: bool) {}
@@ -145,6 +146,8 @@ pub struct HostConfig {
     pub store: Option<Arc<Store>>,
     pub input: InputHandle,
     pub controls: Arc<dyn LocalControls>,
+    /// Nobody is logged on to this computer (told to the viewer).
+    pub login_screen: bool,
 }
 
 /// Block of the physical mouse and keyboard in this session.
@@ -393,6 +396,15 @@ impl HostSession {
         Ok(msg)
     }
 
+    /// Tells the viewer that the connection is about to drop and how to come back.
+    pub async fn announce_comeback(&self, ticket: String, after: ComebackAfter) {
+        if self.inner.is_authorized() {
+            self.inner
+                .send_ctl(&ControlOut::Comeback { ticket, after })
+                .await;
+        }
+    }
+
     pub async fn set_permissions(&self, p: Permissions) {
         let inner = &self.inner;
         *inner.permissions.lock() = p;
@@ -461,9 +473,22 @@ impl Inner {
         self.authorized.load(Ordering::SeqCst)
     }
 
+    /// What this viewer may prove. The list of allowed devices is about passwords: someone coming
+    /// back from a restart was already let in.
+    fn credentials(&self) -> Credentials {
+        let viewer = &self.cfg.viewer_id;
+        let mut c = self.cfg.access.credentials_for(viewer);
+        let list = &self.cfg.allowed_device_ids;
+        if !list.is_empty() && !list.contains(viewer) {
+            c.temp = None;
+            c.permanent_hash = None;
+        }
+        c
+    }
+
     fn auth_methods(&self) -> Vec<String> {
         let mut m = Vec::new();
-        if !self.cfg.access.credentials().is_empty() {
+        if !self.credentials().is_empty() {
             m.push("password".to_string());
         }
         if self.cfg.allow_click {
@@ -897,6 +922,7 @@ impl Inner {
             monitors,
             current,
             permissions,
+            login_screen: self.cfg.login_screen,
         })
         .await;
         self.send_controls(None).await;
@@ -955,6 +981,7 @@ impl Inner {
                 self.send_controls(failed.then_some("failed")).await;
             }
             ControlIn::Display { size } if perms.input => self.set_display(size).await,
+            ControlIn::Restart if perms.input => self.restart().await,
             ControlIn::Monitor { index } => {
                 self.stream.monitor.store(index, Ordering::Relaxed);
             }
@@ -986,12 +1013,17 @@ impl Inner {
     async fn send_controls(&self, reason: Option<&str>) {
         let c = self.cfg.controls.clone();
         let at = self.monitor_origin();
-        let (supported, volume, display) = tokio::task::spawn_blocking(move || {
+        let (supported, volume, display, restart) = tokio::task::spawn_blocking(move || {
             let display = at.and_then(|(x, y)| c.display(x, y));
-            (c.can_block_input(), c.volume(), display)
+            (
+                c.can_block_input(),
+                c.volume(),
+                display,
+                c.restart_support(),
+            )
         })
         .await
-        .unwrap_or((false, None, None));
+        .unwrap_or((false, None, None, RestartSupport::No));
         let (input_blocked, refused) = {
             let b = self.block.lock().await;
             (b.guard.is_some(), b.refused)
@@ -1008,9 +1040,33 @@ impl Inner {
                 own: d.own,
                 modes: d.modes,
             }),
+            restart,
             reason: reason.map(Into::into),
         })
         .await;
+    }
+
+    /// Restarts the computer. The ticket goes to the viewer only after Windows agreed.
+    async fn restart(&self) {
+        let c = self.cfg.controls.clone();
+        let (ticket, record) = Comeback::issue(&self.cfg.viewer_id);
+        let r = tokio::task::spawn_blocking(move || match c.restart_support() {
+            RestartSupport::Yes => c.restart(record),
+            _ => Err(anyhow!("indisponível")),
+        })
+        .await;
+        match r {
+            Ok(Ok(())) => {
+                self.audit("restart_requested", json!({}));
+                let after = ComebackAfter::Restart;
+                self.send_ctl(&ControlOut::Comeback { ticket, after }).await;
+            }
+            Ok(Err(e)) => {
+                tracing::warn!("restart: {e:#}");
+                self.send_controls(Some("failed")).await;
+            }
+            Err(_) => self.send_controls(Some("failed")).await,
+        }
     }
 
     /// Top-left corner of the monitor being watched: identifies it to the system.
@@ -1134,8 +1190,9 @@ impl Inner {
         if self.cfg.mode != SessionMode::Password {
             return;
         }
-        if !self.cfg.allowed_device_ids.is_empty() && !self.cfg.allowed_device_ids.contains(&viewer)
-        {
+        let creds = self.credentials();
+        let listed = &self.cfg.allowed_device_ids;
+        if creds.is_empty() && !listed.is_empty() && !listed.contains(&viewer) {
             self.send_ctl(&fail("not_allowed", None)).await;
             self.audit("auth_refused", json!({"reason": "not_allowed"}));
             self.events.on_auth(&sid, false, &viewer, None);
@@ -1145,7 +1202,6 @@ impl Inner {
             return;
         }
         let guard = self.cfg.auth_guard.clone();
-        let creds = self.cfg.access.credentials();
         let v2 = viewer.clone();
         let outcome = tokio::task::spawn_blocking(move || guard.check(&v2, &creds, &password))
             .await
@@ -1159,6 +1215,7 @@ impl Inner {
                 let method = match kind {
                     PasswordKind::Temporary => "temporary",
                     PasswordKind::Permanent => "permanent",
+                    PasswordKind::Comeback => "comeback",
                 };
                 self.authorized.store(true, Ordering::SeqCst);
                 self.send_ctl(&ControlOut::AuthResult {

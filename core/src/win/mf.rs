@@ -318,7 +318,7 @@ impl MfEncoder {
                 &f.u[row * cw..(row + 1) * cw],
                 &f.v[row * cw..(row + 1) * cw],
             );
-            for (i, pair) in dst.chunks_exact_mut(2).enumerate() {
+            for (i, pair) in dst.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 pair[0] = u[i];
                 pair[1] = v[i];
             }

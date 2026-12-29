@@ -1,11 +1,11 @@
 import { AlertOctagon, ShieldAlert, XCircle, Clock } from 'lucide-react';
 import { t } from '../i18n';
-import { formatId } from '../lib/format';
+import { formatClock, formatId } from '../lib/format';
 import { controller } from '../session/controller';
 import { setApp, useApp } from '../store/app';
 import { LinkStage } from '../components/LinkStage';
 import { RequestCard } from './Request';
-import { Avatar, Modal } from '../components/ui';
+import { Avatar, Modal, useNow } from '../components/ui';
 
 /** Reserva: o pedido aparece aqui só se a janela própria dele (Request.tsx) não puder abrir. */
 export function IncomingModal() {
@@ -30,7 +30,8 @@ export function IncomingModal() {
 
 export function OutgoingModal() {
   const o = useApp((s) => s.outgoing);
-  if (!o) return null;
+  const back = useApp((s) => s.comeback);
+  if (!o || back) return null;
   const waiting = o.status === 'sending' || o.status === 'pending';
   const close = () => controller.cancelOutgoing();
   let icon = <AlertOctagon />;
@@ -96,6 +97,60 @@ export function OutgoingModal() {
               {t.outgoing.tryAgain}
             </button>
           </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** O computador remoto reiniciou (ou alguém entrou no Windows): espera por ele e volta sozinho. */
+export function ComebackModal() {
+  const c = useApp((s) => s.comeback);
+  const viewing = useApp((s) => !!s.viewer);
+  const now = useNow();
+  if (!c || viewing) return null;
+  const close = () => controller.comeback.cancel();
+  return (
+    <Modal labelledBy="comeback-title" testId="comeback-modal" width={440}>
+      <div className="modal-body outgoing">
+        {c.failed ? (
+          <div className="outgoing-visual warning">
+            <span className="outgoing-icon">
+              <Clock />
+            </span>
+          </div>
+        ) : (
+          <LinkStage conn="online" calling height={112} />
+        )}
+        <div className="modal-title" id="comeback-title">
+          {c.failed ? t.comeback.failed(c.name) : t.comeback[c.after](c.name)}
+        </div>
+        <div className="modal-sub">{c.failed ? t.comeback.failedText : c.after === 'restart' ? t.comeback.restartText : t.comeback.loginText}</div>
+        <div className="outgoing-target">
+          <Avatar seed={c.targetId} />
+          <div>
+            <div className="recent-name">{c.name}</div>
+            <div className="recent-meta tabular">
+              {formatId(c.targetId)}
+              {!c.failed && ` · ${formatClock((now - c.startedAt) / 1000)}`}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="modal-foot">
+        <button className="btn btn-secondary" onClick={close} data-testid="comeback-cancel">
+          {c.failed ? t.common.close : t.comeback.stop}
+        </button>
+        {c.failed && (
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              close();
+              controller.connect(c.targetId);
+            }}
+          >
+            {t.outgoing.tryAgain}
+          </button>
         )}
       </div>
     </Modal>

@@ -1,14 +1,18 @@
 //! BreakDesk core: device identity, screen capture, H.264 encoding, input injection and the
 //! WebRTC host engine. Used by the Tauri desktop app and by the headless `breakdesk-hostd` agent.
 
+#[cfg(feature = "hostd")]
+pub mod agent;
 pub mod auth;
 pub mod capture;
 pub mod convert;
+pub mod discovery;
 pub mod encoder;
 pub mod files;
 pub mod host;
 pub mod identity;
 pub mod input;
+pub mod ipc;
 pub mod keymap;
 pub mod local_control;
 pub mod protocol;

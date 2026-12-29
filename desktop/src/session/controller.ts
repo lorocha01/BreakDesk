@@ -12,6 +12,7 @@ import { emptyStats, getApp, notify, patchViewer, rememberRecent, setApp } from 
 import { HostController } from './host';
 import { persistSettings } from './settings';
 import { pinPeer, trustStatus } from './trust';
+import { Comeback } from './comeback';
 import { ViewerSession } from './viewer';
 import { applyTheme } from '../theme';
 
@@ -19,6 +20,7 @@ class Controller {
   readonly api: Api;
   readonly sig: Signaling;
   readonly host: HostController;
+  readonly comeback = new Comeback(this);
   viewer: ViewerSession | null = null;
   private registerTimer: ReturnType<typeof setTimeout> | null = null;
   private registerBackoff = 2000;
@@ -330,6 +332,7 @@ class Controller {
   endViewer(reason = 'user'): void {
     const v = getApp().viewer;
     if (!v) return;
+    if (reason === 'user') this.comeback.forget();
     this.viewer?.reportMetrics(); // última amostra antes do fim (o servidor processa em ordem)
     this.send({ type: 'end', sessionId: v.sessionId, reason });
     this.finishViewer(reason);
@@ -339,7 +342,8 @@ class Controller {
     const v = getApp().viewer;
     this.viewer?.close();
     this.viewer = null;
-    if (v) {
+    const back = !!v && this.comeback.onViewerEnded(v, reason);
+    if (v && !back) {
       const label = message ?? t.endReasons[reason] ?? reason;
       notify(reason === 'bad_signature' || reason === 'key_mismatch' ? 'error' : 'info', t.notif.disconnected, `${v.peer.name || v.peer.deviceId} · ${label}`);
     }
@@ -386,6 +390,7 @@ class Controller {
         hostName: null,
         controls: null,
         zoom: 'fit',
+        loginScreen: false,
       },
     });
     rememberRecent({ deviceId: p.peer.deviceId, name: p.peer.name, os: p.peer.os });
@@ -400,6 +405,7 @@ class Controller {
         this.finishViewer(reason, message);
       },
       onChat: (text) => platform.notify(t.notif.chatFrom(p.peer.name || p.peer.deviceId), text),
+      onComeback: (ticket, after) => this.comeback.onTicket(ticket, after),
       forceRelay: getApp().settings.forceRelay,
       sendMetrics: (metrics) => this.send({ type: 'metrics', sessionId, metrics }),
     });
@@ -444,7 +450,7 @@ class Controller {
         break;
       }
       case 'incoming':
-        this.host.onIncoming(m.sessionId, m.viewer);
+        void this.host.onIncoming(m.sessionId, m.viewer);
         break;
       case 'session_started': {
         const { type: _ignored, ...payload } = m;

@@ -88,7 +88,7 @@ pub enum SignalData {
     RestartRequest,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorInfo {
     pub index: usize,
@@ -186,6 +186,9 @@ pub enum ControlIn {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         size: Option<(u32, u32)>,
     },
+    /// Restarts the host; it answers `comeback` and the viewer connects again by itself.
+    #[serde(rename = "restart")]
+    Restart,
     #[serde(rename = "ping")]
     Ping {
         id: serde_json::Value,
@@ -230,6 +233,9 @@ pub enum ControlOut {
         monitors: Vec<MonitorInfo>,
         current: usize,
         permissions: Permissions,
+        /// Nobody is logged on: once someone is, the session moves to the app.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        login_screen: bool,
     },
     #[serde(rename = "monitor_changed")]
     MonitorChanged {
@@ -265,15 +271,42 @@ pub enum ControlOut {
         volume: Option<VolumeInfo>,
         /// Resolutions of the current monitor. `None`: not supported.
         display: Option<DisplayInfo>,
+        #[serde(default)]
+        restart: RestartSupport,
         /// `"local_release"` (whoever is at the computer unblocked it; no more blocks in this
         /// session) or `"failed"`.
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
+    /// The connection is about to drop, on purpose: connect again to the same ID and use `ticket`
+    /// as the password.
+    #[serde(rename = "comeback")]
+    Comeback {
+        ticket: String,
+        after: ComebackAfter,
+    },
     #[serde(rename = "perm")]
     Perm { permissions: Permissions },
     #[serde(rename = "bye")]
     Bye { reason: String },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ComebackAfter {
+    Restart,
+    Login,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RestartSupport {
+    Yes,
+    /// It runs the BreakDesk server, which only starts after someone logs on: nobody would be
+    /// able to come back.
+    Server,
+    #[default]
+    No,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

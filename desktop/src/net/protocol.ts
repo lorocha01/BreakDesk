@@ -118,6 +118,7 @@ export type ViewerControlMsg =
   | { t: 'block_input'; on: boolean }
   | { t: 'volume'; level?: number; muted?: boolean }
   | { t: 'display'; size?: [number, number] }
+  | { t: 'restart' }
   | { t: 'ping'; id: number; ts: number }
   | { t: 'chat'; id: string; text: string; ts: number };
 
@@ -130,6 +131,8 @@ export interface RemoteControls {
   volume: { level: number; muted: boolean } | null;
   /** Resoluções do monitor em exibição (hosts antigos não enviam). `own`: a do usuário, que volta ao fim da sessão. */
   display?: { current: [number, number]; own: [number, number]; modes: [number, number][] } | null;
+  /** `server`: roda o servidor, que só volta depois de alguém entrar no Windows. Hosts antigos não enviam. */
+  restart?: 'yes' | 'server' | 'no';
 }
 
 export type HostControlMsg =
@@ -142,7 +145,11 @@ export type HostControlMsg =
       monitors: Monitor[];
       current: number;
       permissions: Permissions;
+      /** Ninguém entrou no Windows: quem acessa está na tela de login. */
+      loginScreen?: boolean;
     }
+  /** A conexão vai cair de propósito: conectar de novo ao mesmo ID usando `ticket` como senha. */
+  | { t: 'comeback'; ticket: string; after: 'restart' | 'login' }
   | { t: 'monitor_changed'; index: number; width: number; height: number }
   | {
       t: 'stats';

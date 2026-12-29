@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   Check,
@@ -17,6 +18,7 @@ import {
   MonitorOff,
   MouseOff,
   Power,
+  RotateCw,
   Radio,
   ShieldCheck,
   Scaling,
@@ -34,7 +36,7 @@ import { platform } from '../platform';
 import { controller } from '../session/controller';
 import { patchViewer, useApp, type ViewerState } from '../store/app';
 import type { QualityPreset } from '../net/protocol';
-import { Avatar, QualityBars, Segmented, usePopover, useNow } from '../components/ui';
+import { Avatar, Modal, QualityBars, Segmented, usePopover, useNow } from '../components/ui';
 import { ChatPanel } from '../panels/ChatPanel';
 import { FilesPanel } from '../panels/FilesPanel';
 
@@ -440,8 +442,10 @@ const COMBOS: { label: string; codes: string[]; note?: string; icon: ReactNode }
   { label: t.session.printScreen, codes: ['PrintScreen'], icon: <Keyboard /> },
 ];
 
-function KeysMenu({ viewer: _viewer, disabled }: { viewer: ViewerState; disabled: boolean }) {
+function KeysMenu({ viewer, disabled }: { viewer: ViewerState; disabled: boolean }) {
   const { open, setOpen, ref } = usePopover();
+  const [confirming, setConfirming] = useState(false);
+  const restart = viewer.controls?.restart ?? 'no';
   return (
     <div className="pop-anchor" ref={ref}>
       <ToolButton icon={<Keyboard />} label={t.session.keys} onClick={() => setOpen(!open)} active={open} disabled={disabled} testId="keys-button" />
@@ -460,7 +464,7 @@ function KeysMenu({ viewer: _viewer, disabled }: { viewer: ViewerState; disabled
               {c.icon}
               <span>
                 {c.label}
-                {c.note && <small>{c.note}</small>}
+                {c.note && restart === 'no' && <small>{c.note}</small>}
               </span>
             </button>
           ))}
@@ -481,9 +485,55 @@ function KeysMenu({ viewer: _viewer, disabled }: { viewer: ViewerState; disabled
             <ClipboardPaste />
             <span>{t.session.pasteText}</span>
           </button>
+          <div className="menu-sep" />
+          <button
+            className="menu-item"
+            disabled={restart !== 'yes'}
+            onClick={() => {
+              setOpen(false);
+              setConfirming(true);
+            }}
+            data-testid="restart-button"
+          >
+            <RotateCw />
+            <span>
+              {t.session.restart}
+              <small>{restart === 'yes' ? t.session.restartHint : restart === 'server' ? t.session.restartServer : t.session.restartOld}</small>
+            </span>
+          </button>
         </div>
       )}
+      {confirming && <RestartModal viewer={viewer} onClose={() => setConfirming(false)} />}
     </div>
+  );
+}
+
+function RestartModal({ viewer, onClose }: { viewer: ViewerState; onClose: () => void }) {
+  return createPortal(
+    <Modal labelledBy="restart-title" testId="restart-modal" onClose={onClose} width={440}>
+      <div className="modal-body">
+        <div className="modal-title" id="restart-title">
+          {t.session.restartTitle(viewer.hostName || viewer.peer.name || viewer.peer.deviceId)}
+        </div>
+        <div className="modal-sub">{t.session.restartText}</div>
+      </div>
+      <div className="modal-foot">
+        <button className="btn btn-secondary" onClick={onClose}>
+          {t.common.cancel}
+        </button>
+        <button
+          className="btn btn-danger"
+          onClick={() => {
+            onClose();
+            controller.viewer?.restartHost();
+          }}
+          data-testid="restart-confirm"
+        >
+          <RotateCw /> {t.session.restartConfirm}
+        </button>
+      </div>
+    </Modal>,
+    document.body,
   );
 }
 
@@ -744,6 +794,11 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
       {viewer.peerOffline && viewer.status === 'streaming' && (
         <div className="stage-banner">
           <WifiOff size={14} /> {t.session.peerOffline}
+        </div>
+      )}
+      {viewer.status === 'streaming' && viewer.loginScreen && (
+        <div className="stage-banner neutral" data-testid="login-screen">
+          <Lock size={14} /> {t.session.loginScreen}
         </div>
       )}
       {viewer.status === 'streaming' && !viewer.permissions.input && (

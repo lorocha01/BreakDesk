@@ -1,0 +1,105 @@
+//! App side of the BreakDesk service for Windows (`service/`). Without it everything here does
+//! nothing: the app works as before, minus the protected screens and the restart.
+
+use serde_json::json;
+use tauri::{AppHandle, State};
+
+use crate::AppState;
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use breakdesk_core::ipc::{ServiceMsg, Unattended};
+    use breakdesk_core::settings::ApprovalMode;
+    use breakdesk_core::win::service::call;
+    use tauri::Manager;
+    use tauri_plugin_autostart::ManagerExt;
+
+    /// Already turned on once: from then on the owner's choice in the settings is respected.
+    const AUTOSTART_DONE: &str = "autostartApplied";
+
+    pub fn start(app: &AppHandle) {
+        let state = app.state::<AppState>();
+        if call(ServiceMsg::Status).is_err() {
+            return;
+        }
+        let mut s = state.store.load_settings();
+        if !s.extra.contains_key(AUTOSTART_DONE) {
+            match app.autolaunch().enable() {
+                Ok(()) => {
+                    s.launch_on_startup = true;
+                    s.extra.insert(AUTOSTART_DONE.into(), json!(true));
+                    if let Err(e) = state.store.save_settings(&s) {
+                        tracing::warn!("settings: {e:#}");
+                    }
+                }
+                Err(e) => tracing::warn!("autostart: {e}"),
+            }
+        }
+        configure(&state);
+    }
+
+    pub fn configure(state: &AppState) {
+        let s = state.store.load_settings();
+        let by_password =
+            s.access.approval_mode != ApprovalMode::Click && s.access.password_use.permanent();
+        let name = s.device_name.trim();
+        let u = Unattended {
+            key: state.identity.export(),
+            server_url: s.server_url,
+            name: if name.is_empty() {
+                breakdesk_core::hostname()
+            } else {
+                name.into()
+            },
+            permanent_hash: state
+                .store
+                .load_secrets()
+                .permanent_hash
+                .filter(|_| by_password),
+            allowed_device_ids: s.access.allowed_device_ids,
+            force_relay: s.force_relay,
+            fps: s.fps,
+        };
+        if let Err(e) = call(ServiceMsg::Configure(u)) {
+            tracing::info!("service: {e:#}");
+        }
+    }
+
+    pub fn refresh_comeback(state: &AppState) {
+        if let Ok(r) = call(ServiceMsg::Comeback) {
+            state.access.set_comeback(r.comeback);
+        }
+    }
+
+    pub fn forget_comeback(state: &AppState) {
+        state.access.set_comeback(None);
+        let _ = call(ServiceMsg::ForgetComeback);
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::*;
+
+    pub fn start(_: &AppHandle) {}
+    pub fn configure(_: &AppState) {}
+    pub fn refresh_comeback(_: &AppState) {}
+    pub fn forget_comeback(_: &AppState) {}
+}
+
+pub use imp::{configure, forget_comeback, start};
+
+/// `viewer`: ID of the technician who may come back without a new approval (they asked for the
+/// restart). `restarting`: Windows is about to go down, no new sessions.
+#[tauri::command]
+pub fn comeback_status(state: State<'_, AppState>) -> serde_json::Value {
+    let restarting = breakdesk_core::local_control::restarting();
+    if !restarting {
+        imp::refresh_comeback(&state);
+    }
+    json!({
+        "viewer": state.access.comeback_viewer().filter(|_| !restarting),
+        "restarting": restarting,
+    })
+}

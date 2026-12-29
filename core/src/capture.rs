@@ -131,6 +131,55 @@ impl Frame {
 pub fn open_capturer(index: usize) -> Result<Box<dyn Capturer>> {
     let force_gdi = std::env::var("BREAKDESK_CAPTURE").is_ok_and(|v| v == "gdi");
     #[cfg(windows)]
+    return OnDesktop::open(index, force_gdi);
+    #[cfg(not(windows))]
+    open_here(index, force_gdi)
+}
+
+/// Reopens the capture whenever Windows switches between the user's desktop and the protected one
+/// (UAC, lock and login screens).
+#[cfg(windows)]
+struct OnDesktop {
+    inner: Box<dyn Capturer>,
+    desktop: Option<String>,
+}
+
+#[cfg(windows)]
+impl OnDesktop {
+    fn open(index: usize, force_gdi: bool) -> Result<Box<dyn Capturer>> {
+        use crate::win::{desktop, service::ServiceCapturer};
+        desktop::attach()?;
+        if desktop::out_of_reach() {
+            match ServiceCapturer::open(index) {
+                Ok(c) => return Ok(Box::new(c)),
+                Err(e) => tracing::info!("protected screen without the service: {e:#}"),
+            }
+        }
+        Ok(Box::new(Self {
+            desktop: desktop::input_desktop(),
+            inner: open_here(index, force_gdi)?,
+        }))
+    }
+}
+
+#[cfg(windows)]
+impl Capturer for OnDesktop {
+    fn info(&self) -> &MonitorInfo {
+        self.inner.info()
+    }
+    fn capture(&mut self) -> Result<&Frame> {
+        if crate::win::desktop::input_desktop() != self.desktop {
+            return Err(anyhow!("the desktop in use changed"));
+        }
+        self.inner.capture()
+    }
+    fn backend(&self) -> &'static str {
+        self.inner.backend()
+    }
+}
+
+fn open_here(index: usize, force_gdi: bool) -> Result<Box<dyn Capturer>> {
+    #[cfg(windows)]
     {
         if !force_gdi {
             match crate::win::dxgi::DxgiCapturer::open(index) {

@@ -192,13 +192,14 @@ export class HostController {
    *   pelo canal cifrado (verificação no núcleo Rust);
    * - both: como `password`, e o dono também pode aprovar na tela enquanto a senha é pedida.
    */
-  onIncoming(sessionId: string, viewer: PeerInfo): void {
-    const s = getApp();
+  async onIncoming(sessionId: string, viewer: PeerInfo): Promise<void> {
     if (!this.supported) {
       this.send({ type: 'reject', sessionId, reason: 'not_allowed' });
       return;
     }
-    if (s.host) {
+    const back = await this.platform.host!.comebackStatus().catch(() => null);
+    const s = getApp();
+    if (s.host || back?.restarting) {
       this.send({ type: 'reject', sessionId, reason: 'busy' });
       return;
     }
@@ -215,7 +216,8 @@ export class HostController {
     const listed = a.allowedDeviceIds.length === 0 || a.allowedDeviceIds.includes(viewer.deviceId);
     const hasPassword = (a.passwordUse !== 'permanent' && !!s.tempPassword) || (a.passwordUse !== 'temporary' && a.hasPermanentPassword);
     const byPassword = a.approvalMode !== 'click' && hasPassword && listed;
-    if (byPassword) {
+    // Quem pediu o reinício volta com o bilhete, que o núcleo confere como confere a senha.
+    if (byPassword || back?.viewer === viewer.deviceId) {
       // A senha é verificada ponta a ponta pelo núcleo Rust, pelo canal de dados cifrado.
       this.send({ type: 'accept', sessionId, mode: 'password', permissions: s.settings.defaultPermissions });
       return;
