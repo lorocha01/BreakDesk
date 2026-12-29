@@ -1,0 +1,19 @@
+name: sonda
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/sonda.yml", ".github/sonda.py"]
+permissions:
+  contents: read
+jobs:
+  sonda:
+    strategy:
+      fail-fast: false
+      matrix:
+        navegador: [chrome, edge, firefox]
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: pip install -q comtypes
+      - run: python -X utf8 .github/sonda.py ${{ matrix.navegador }}
