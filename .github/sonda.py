@@ -23,16 +23,26 @@ def go(label, cmd, photo=True):
         time.sleep(4); print(f'--- {label} {t}s'); [print('   ', w) for w in windows()]
     if photo: shot(label.replace(' ', '_'))
     sys.stdout.flush()
-exe, policy = sys.argv[1], sys.argv[2] == 'com'
+exe, how = sys.argv[1], sys.argv[2]
 im, key = {'chrome': ('chrome.exe', r'Google\Chrome'), 'msedge': ('msedge.exe', r'Microsoft\Edge')}[exe]
+key = rf'HKLM\SOFTWARE\Policies\{key}\URLBlocklist'
+def title():
+    b = ctypes.create_unicode_buffer(256); u32.GetWindowTextW(u32.GetForegroundWindow(), b, 256); return b.value
+def tell():
+    t = time.time()
+    if how == 'refresh': r = ctypes.windll.userenv.RefreshPolicyEx(True, 1)
+    elif how == 'refresh0': r = ctypes.windll.userenv.RefreshPolicyEx(True, 0)
+    else: r = None
+    print(f'avisou {how}: {r} em {time.time()-t:.2f}s')
 go('antes', f'{exe} --no-first-run https://example.net/x', False)
-subprocess.run(f'taskkill /IM {im} /F /T', shell=True, stdout=subprocess.DEVNULL); time.sleep(1)
-if policy: subprocess.run(['reg', 'add', rf'HKLM\SOFTWARE\Policies\{key}\URLBlocklist', '/v', '1', '/d', 'example.com', '/f'], check=True)
-go('bloqueado', f'{exe} https://www.example.com')
-go('outro', f'{exe} https://example.org')
-subprocess.run(f'taskkill /IM {im}', shell=True); time.sleep(3)
-go('de novo bloqueado', f'{exe} https://www.example.com')
-go('de novo outro', f'{exe} https://example.org')
-if policy:
-    subprocess.run(['reg', 'add', rf'HKLM\SOFTWARE\Policies\{key}\URLBlocklist', '/v', '2', '/d', 'example.org', '/f'], check=True); time.sleep(5)
-    go('aberto e bloqueado agora', f'{exe} https://example.org/novo')
+def until(blocked, label):
+    t0 = time.time()
+    for n in range(12):
+        subprocess.run(f'start "" {exe} --no-first-run https://www.example.com/{label}{n}', shell=True); time.sleep(3)
+        t = title(); print(f'  {label}{n} {time.time()-t0:.0f}s {t!r}'); sys.stdout.flush()
+        if ('Example Domain' not in t) == blocked: return print(f'=== {exe} {how} {label}: valeu em {time.time()-t0:.0f}s')
+    print(f'=== {exe} {how} {label}: NAO valeu')
+subprocess.run(['reg', 'add', key, '/v', '1', '/d', 'example.com', '/f']); tell(); until(True, 'bloquear'); shot('b')
+subprocess.run(['reg', 'delete', r'HKLM\SOFTWARE\Policies\' + key.split('Policies\\')[1].rsplit('\\', 1)[0], '/f']); tell(); until(False, 'liberar')
+subprocess.run(['reg', 'add', key, '/v', '1', '/d', 'example.com', '/f']); tell(); time.sleep(20)
+subprocess.run(['reg', 'query', key])
