@@ -179,33 +179,41 @@ mod windows_only {
         unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.unwrap();
         ok &= wait("computador bloqueado", 10, locked);
         ok &= wait("imagem da tela de bloqueio", 1, || shot("3-bloqueio.bmp"));
-        ok &= wait("a tela de bloqueio abre o campo de senha", 1, || {
-            let picture = || std::fs::read("provas/3-bloqueio.bmp").unwrap_or_default();
-            let mut before = picture();
-            let click = |down| InputCmd::Button { b: 0, down };
-            let tries: [(&str, Vec<InputCmd>); 5] = [
-                ("nada", vec![]),
-                ("Enter", vec![InputCmd::Combo(vec!["Enter".into()])]),
-                ("espaço", vec![InputCmd::Combo(vec!["Space".into()])]),
-                ("clique", vec![click(true), click(false)]),
-                ("texto", vec![InputCmd::Text("abc".into())]),
-            ];
-            let mut opened = false;
-            for (what, cmds) in tries {
-                cmds.into_iter().for_each(|c| input.send(c));
-                std::thread::sleep(Duration::from_millis(2500));
-                shot("3-bloqueio.bmp");
-                let now = picture();
-                let n = before.iter().zip(&now).filter(|(a, b)| a != b).count();
-                println!(
-                    "  depois de {what}: {n} bytes mudaram; {:?}",
-                    desktop::input_desktop()
-                );
-                opened |= what != "nada" && n > 100_000;
-                before = now;
-            }
-            opened
-        });
+        ok &= wait(
+            "a tela de bloqueio abre o campo de senha e aceita texto",
+            1,
+            || {
+                let picture = || std::fs::read("provas/3-bloqueio.bmp").unwrap_or_default();
+                let mut before = picture();
+                // Windows Server only leaves the lock screen with Ctrl+Alt+Del.
+                let tries: [(&str, Vec<InputCmd>); 5] = [
+                    ("nada", vec![]),
+                    ("Enter", vec![InputCmd::Combo(vec!["Enter".into()])]),
+                    ("espaço", vec![InputCmd::Combo(vec!["Space".into()])]),
+                    ("Ctrl+Alt+Del", vec![InputCmd::Combo(sas.to_vec())]),
+                    ("texto", vec![InputCmd::Text("abc".into())]),
+                ];
+                let (mut opened, mut typed) = (false, false);
+                for (what, cmds) in tries {
+                    cmds.into_iter().for_each(|c| input.send(c));
+                    std::thread::sleep(Duration::from_millis(2500));
+                    shot("3-bloqueio.bmp");
+                    let now = picture();
+                    let n = before.iter().zip(&now).filter(|(a, b)| a != b).count();
+                    println!(
+                        "  depois de {what}: {n} bytes mudaram; {:?}",
+                        desktop::input_desktop()
+                    );
+                    match what {
+                        "nada" => {}
+                        "texto" => typed = opened && n > 0,
+                        _ => opened |= n > 100_000,
+                    }
+                    before = now;
+                }
+                opened && typed
+            },
+        );
 
         let (_, record) = Comeback::issue("111222333");
         let asked = service::call(ServiceMsg::Restart(record.clone()));

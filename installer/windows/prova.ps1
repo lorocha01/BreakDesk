@@ -54,7 +54,8 @@ schtasks /Delete /F /TN ProvaLogin | Out-Null
 
 # Atualização: reinstala como SYSTEM, do jeito que o serviço faz, e confere quem volta aberto.
 $sessao = (Get-Process -Id $PID).SessionId
-schtasks /Create /F /TN ProvaAtualiza /SC ONCE /ST 00:00 /RU SYSTEM /TR "cmd /c echo $sessao>`"$dados\reabrir.json`" & `"$instalador`" /S /UPDATE /SERVICE" | Out-Null
+schtasks /Create /F /TN ProvaAtualiza /SC ONCE /ST 00:00 /RU SYSTEM /TR "cmd /c echo $sessao >`"$dados\reabrir.json`" & `"$instalador`" /S /UPDATE /SERVICE" | Out-Null
+$antes = Get-Date
 schtasks /Run /TN ProvaAtualiza | Out-Null
 Start-Sleep 5
 Conferir 'a atualização termina' (Esperar 90 { (schtasks /Query /TN ProvaAtualiza /FO CSV | ConvertFrom-Csv).Status -notmatch 'Running|execu' })
@@ -67,11 +68,13 @@ Write-Host "  dono do aplicativo: $dono"
 Conferir 'com os direitos do usuário, não os do sistema' ($dono -eq $env:USERNAME)
 Conferir 'o servidor volta aberto' (Esperar 60 { try { (Invoke-RestMethod http://localhost:8080/healthz).ok } catch { $false } })
 $node = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object ExecutablePath -like "$pasta*" | Select-Object -First 1
+Conferir 'o servidor é outro, aberto depois da atualização' ($node.CreationDate -gt $antes)
 Conferir 'o servidor é do usuário' ((Dono $node) -eq $env:USERNAME)
 Start-Sleep 5
-$run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-Write-Host "  Run: $($run | Out-String)"
-Conferir 'o aplicativo passa a abrir com o Windows' ("$run" -match 'BreakDesk')
+# Como administrador (o caso desta máquina) a entrada vai para HKLM; para os demais, HKCU.
+$run = 'HKCU', 'HKLM' | ForEach-Object { (Get-ItemProperty "${_}:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).BreakDesk }
+Write-Host "  abre com o Windows: $run"
+Conferir 'o aplicativo passa a abrir com o Windows' ("$run" -match 'BreakDesk.exe --minimized')
 $conf = Get-Content "$dados\computador.json" -Raw -ErrorAction SilentlyContinue
 Conferir 'o aplicativo configurou o serviço' ($conf -and $conf -notmatch '"Prova"')
 Copy-Item "$env:APPDATA\br.com.breakdesk.app\breakdesk.log" provas -ErrorAction SilentlyContinue

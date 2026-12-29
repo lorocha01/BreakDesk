@@ -215,6 +215,8 @@ Section "Uninstall"
   nsExec::Exec 'taskkill /IM BreakDesk.exe /F'
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like \"$INSTDIR\Servidor\*\" } | Stop-Process -Force"'
   nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "BreakDesk"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BreakDesk"
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk Servico"'
   nsExec::Exec 'netsh advfirewall firewall delete rule name="BreakDesk Servidor"'
