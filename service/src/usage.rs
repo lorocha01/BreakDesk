@@ -68,26 +68,29 @@ pub fn report(until: Option<&str>) -> UsageReport {
 /// Service: marks each minute the computer is on.
 #[derive(Default)]
 pub struct Power {
-    last: Option<(String, u16)>,
+    /// Day, minute and whether it was being recorded: turning it on counts at once.
+    last: Option<(String, u16, bool)>,
 }
 
 impl Power {
     pub fn tick(&mut self) {
         let n = now();
-        if self.last.as_ref() == Some(&(n.day.clone(), n.minute)) {
+        let at = (n.day, n.minute, store::tracking());
+        if self.last.as_ref() == Some(&at) {
             return;
         }
-        if self.last.as_ref().is_none_or(|l| l.0 != n.day) {
-            forget_old(&n.day);
+        let (day, minute, tracking) = &at;
+        if self.last.as_ref().is_none_or(|l| l.0 != *day) {
+            forget_old(day);
         }
-        if store::tracking() {
-            let mut on: Vec<(u16, u16)> = store::read(&on_file(&n.day)).unwrap_or_default();
-            mark_on(&mut on, n.minute);
-            if let Err(e) = store::write(&on_file(&n.day), &on) {
+        if *tracking {
+            let mut on: Vec<(u16, u16)> = store::read(&on_file(day)).unwrap_or_default();
+            mark_on(&mut on, *minute);
+            if let Err(e) = store::write(&on_file(day), &on) {
                 tracing::warn!("tempo de uso: {e:#}");
             }
         }
-        self.last = Some((n.day, n.minute));
+        self.last = Some(at);
     }
 }
 
