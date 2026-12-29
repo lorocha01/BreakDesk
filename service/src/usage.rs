@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use breakdesk_core::sites::Browser;
 use breakdesk_core::usage::*;
 use breakdesk_core::win::desktop;
 use windows::core::{w, BOOL, HSTRING, PWSTR};
@@ -18,6 +19,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::session::Handle;
+use crate::sites::Sites;
 use crate::store;
 
 const SAMPLE: Duration = Duration::from_secs(5);
@@ -60,6 +62,7 @@ pub fn report(until: Option<&str>) -> UsageReport {
         .collect();
     UsageReport {
         tracking: store::tracking(),
+        sites: store::sites(),
         today,
         days,
     }
@@ -113,6 +116,7 @@ fn forget_old(today: &str) {
 /// Helper: looks at the program in front, from its own thread.
 pub fn watch() {
     let mut names = Names::default();
+    let mut sites: Option<Sites> = None;
     let mut pending = DayUsage::default();
     let mut last = Instant::now();
     let mut saved = Instant::now();
@@ -130,11 +134,20 @@ pub fn watch() {
         if !store::tracking() {
             continue;
         }
-        let app = in_use().then(|| names.of(front_program()));
+        let front = in_use().then(front_program);
+        let app = front.as_ref().map(|f| names.of(f.path.as_deref()));
+        let browser = app.as_ref().and_then(|(exe, _)| Browser::of(exe));
+        let site = match (&front, browser) {
+            (Some(f), Some(b)) if store::sites() => {
+                sites.get_or_insert_with(Sites::start).of(f.window, b)
+            }
+            _ => None,
+        };
         let app = app
             .as_ref()
             .map(|(exe, name)| (exe.as_str(), name.as_str()));
-        pending.add(usize::from(n.minute / 60), secs, app);
+        let hour = usize::from(n.minute / 60);
+        pending.add(hour, secs, app, site.as_deref());
     }
 }
 
@@ -190,9 +203,21 @@ fn file_name(p: &Path) -> String {
     n.to_lowercase()
 }
 
-/// `None`: nothing in front, only the desktop.
-fn front_program() -> Option<PathBuf> {
-    let front = unsafe { GetForegroundWindow() };
+struct Front {
+    window: HWND,
+    /// `None`: nothing in front, only the desktop.
+    path: Option<PathBuf>,
+}
+
+fn front_program() -> Front {
+    let window = unsafe { GetForegroundWindow() };
+    Front {
+        window,
+        path: program_of(window),
+    }
+}
+
+fn program_of(front: HWND) -> Option<PathBuf> {
     if front.is_invalid() {
         return None;
     }
@@ -227,18 +252,18 @@ fn front_program() -> Option<PathBuf> {
 struct Names(HashMap<PathBuf, String>);
 
 impl Names {
-    fn of(&mut self, path: Option<PathBuf>) -> (String, String) {
+    fn of(&mut self, path: Option<&Path>) -> (String, String) {
         let Some(path) = path else {
             return ("explorer.exe".into(), DESKTOP.into());
         };
-        let exe = file_name(&path);
+        let exe = file_name(path);
         if exe == "explorer.exe" {
             return (exe, DESKTOP.into());
         }
         if self.0.len() > 500 {
             self.0.clear();
         }
-        let name = self.0.entry(path).or_insert_with_key(|p| {
+        let name = self.0.entry(path.into()).or_insert_with_key(|p| {
             let short: String = description(p)
                 .unwrap_or_default()
                 .trim()

@@ -178,9 +178,12 @@ Host → viewer:
   Conectar de novo ao mesmo ID e enviar `ticket` como senha. O `hello` traz `loginScreen: true` quando
   não há ninguém logado. Ver `SERVICO.md`.
 - `{t:'usage', report?, reason?}`: resposta aos pedidos do viewer `{t:'usage', until?}` (`until`: último dia
-  da semana, `AAAA-MM-DD`; sem ele, hoje) e `{t:'track_usage', on}` (liga ou desliga o registro).
-  `report`: `{tracking, today, days:[{day, active, idle, hours[24], apps:[{exe,name,secs}], on:[[início,fim]]}]}`,
-  7 dias, em segundos; `on` em minutos do dia; `exe` vazio é a soma dos menores. `reason`: `password`
+  da semana, `AAAA-MM-DD`; sem ele, hoje) `{t:'track_usage', on}` (liga ou desliga o registro) e
+  `{t:'track_sites', on}` (o mesmo para os sites).
+  `report`: `{tracking, sites, today, days:[{day, active, idle, hours[24], apps:[{exe,name,secs,in_sites?}],
+  sites?:[{site,secs}], on:[[início,fim]]}]}`,
+  7 dias, em segundos; `on` em minutos do dia; `exe` ou `site` vazio é a soma dos menores;
+  `in_sites` é a parte do programa que está em `sites`. `sites` ausente no `report`: versão que não os registra. `reason`: `password`
   (a sessão não foi aberta com a senha permanente) ou `unavailable` (sem o serviço). Hosts antigos não
   respondem. Ver `SERVICO.md`.
 - `{t:'perm', permissions}`

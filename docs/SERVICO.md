@@ -40,12 +40,27 @@ Desligado até alguém ligar, nas configurações daquele computador ou de longe
 - A cada 5 segundos o auxiliar soma o tempo do programa que está na frente. Sem mouse nem teclado por
   5 minutos, ou com a tela bloqueada, conta como parado. Acesso remoto conta como uso.
 - Grava só totais por dia: arquivo e nome do programa, segundos por hora, minutos ligado. Nunca título
-  de janela, site, tecla ou imagem.
+  de janela, tecla ou imagem.
 - Um arquivo por dia em `uso\`, na pasta do SYSTEM, por 90 dias. Mais de 3 minutos sem marcação é
   computador desligado ou em suspensão.
 - Não passa pelo servidor: sai do computador só dentro de uma sessão aberta com a senha permanente.
 - Enquanto está ligado, o aplicativo mostra um aviso fixo a quem usa o computador, e avisa na hora
   quando é ligado de longe.
+
+### Sites
+
+Outra escolha, também desligada; só liga com o tempo de uso ligado, e desligar o tempo de uso desliga os dois.
+
+- Quando o Chrome, o Edge ou o Firefox está na frente, o auxiliar lê a barra de endereço por UI Automation
+  (o caminho dos leitores de tela), sem entrar na página, e guarda só o endereço principal, sem `www.`.
+- Com o cursor na barra não lê nada: o que está sendo digitado não é uma página. Texto digitado e largado
+  ali também não conta enquanto o título da janela não mudar.
+- Janela anônima é reconhecida pelo nome da janela, em qualquer idioma; nome desconhecido conta como
+  anônima. Páginas do próprio navegador, arquivos e nomes de rede sem ponto não são sites.
+- O tempo de cada site também continua no programa (`in_sites` diz quanto), para nada contar duas vezes.
+- Tem uma thread própria e 2 segundos de paciência: um navegador travado não para o registro.
+- Se uma versão nova do navegador mudar a barra, o tempo volta a contar só no programa, e o `servico.log`
+  diz `sem barra de endereço`.
 
 ## Segurança
 

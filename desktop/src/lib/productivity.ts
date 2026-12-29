@@ -8,6 +8,8 @@ export const KINDS: Kind[] = ['work', 'neutral', 'waste'];
 export interface Rules {
   /** Escolhas do usuário, por arquivo do programa. */
   kinds: Record<string, Kind>;
+  /** Escolhas do usuário, por site. */
+  sites: Record<string, Kind>;
   /** Valor da hora em reais, por computador (ID; `here`: este). */
   rates: Record<string, number>;
   /** O prejuízo conta também o tempo parado. */
@@ -18,7 +20,7 @@ export interface Rules {
 export type Split = Record<Kind | 'idle' | 'active', number>;
 
 const KEY = 'breakdesk.produtividade.v1';
-export const emptyRules = (): Rules => ({ kinds: {}, rates: {}, countIdle: false });
+export const emptyRules = (): Rules => ({ kinds: {}, sites: {}, rates: {}, countIdle: false });
 
 export function loadRules(): Rules {
   try {
@@ -48,14 +50,29 @@ export function kindOf(exe: string, rules: Rules): Kind {
   return rules.kinds[exe] ?? SUGGESTED[exe] ?? 'neutral';
 }
 
+const SUGGESTED_SITES: Record<string, Kind> = Object.fromEntries([
+  ...'docs.google.com drive.google.com outlook.office.com outlook.office365.com sharepoint.com teams.microsoft.com github.com figma.com trello.com notion.so gov.br'.split(' ').map((n) => [n, 'work'] as const),
+  ...'netflix.com primevideo.com disneyplus.com globoplay.globo.com twitch.tv roblox.com steampowered.com open.spotify.com'.split(' ').map((n) => [n, 'waste'] as const),
+]);
+
+/** A escolha vale só para aquele endereço; a sugestão, também para os que ficam dentro dele. */
+export function kindOfSite(site: string, rules: Rules): Kind {
+  const chosen = rules.sites[site];
+  if (chosen) return chosen;
+  for (let s = site; s; s = s.split('.').slice(1).join('.')) if (SUGGESTED_SITES[s]) return SUGGESTED_SITES[s];
+  return 'neutral';
+}
+
 export function split(days: DayUsage[], rules: Rules): Split {
   const s: Split = { work: 0, neutral: 0, waste: 0, idle: 0, active: 0 };
   for (const d of days) {
-    for (const a of d.apps) s[kindOf(a.exe, rules)] += a.secs;
+    // No navegador, o tempo em sites segue a marcação deles.
+    for (const a of d.apps) s[kindOf(a.exe, rules)] += a.secs - (a.in_sites ?? 0);
+    for (const p of d.sites ?? []) s[kindOfSite(p.site, rules)] += p.secs;
     s.active += d.active;
     s.idle += d.idle;
   }
-  // O que não coube na lista de programas não tem classificação.
+  // O que não coube nas listas não tem classificação.
   s.neutral = Math.max(0, s.active - s.work - s.waste);
   return s;
 }

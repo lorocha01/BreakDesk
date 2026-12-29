@@ -50,6 +50,7 @@ const COMEBACK: &str = "retorno.json";
 const REOPEN: &str = "reabrir.json";
 const WIN_L: &str = "win-l.json";
 const TRACKING: &str = "registrar-uso.json";
+const SITES: &str = "registrar-sites.json";
 
 pub fn unattended() -> Option<Unattended> {
     read(UNATTENDED)
@@ -94,7 +95,21 @@ pub fn tracking() -> bool {
     read(TRACKING).unwrap_or(false)
 }
 pub fn set_tracking(on: bool) -> Result<()> {
-    write(TRACKING, &on)
+    write(TRACKING, &on)?;
+    // Turning the time of use on again later does not bring the sites back by surprise.
+    if !on {
+        remove(SITES);
+    }
+    Ok(())
+}
+
+/// The sites are being recorded too.
+pub fn sites() -> bool {
+    tracking() && read(SITES).unwrap_or(false)
+}
+pub fn set_sites(on: bool) -> Result<()> {
+    anyhow::ensure!(!on || tracking(), "ligue antes o registro do tempo de uso");
+    write(SITES, &on)
 }
 
 /// After an update: session whose programs must be opened again.

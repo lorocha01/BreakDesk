@@ -1,5 +1,5 @@
 //! How long this computer is used, and in which programs. Only totals per day: no window titles,
-//! sites, keys or images. The Windows service records it (`service/src/usage.rs`), only while the
+//! keys or images. Sites are a separate choice, off until someone turns it on (see `sites`). The Windows service records it (`service/src/usage.rs`), only while the
 //! owner of the computer keeps it on, and it leaves the computer only inside a session opened
 //! with the permanent password.
 
@@ -14,6 +14,8 @@ const GAP_MIN: u16 = 3;
 const MAX_APPS: usize = 200;
 const MAX_PERIODS: usize = 200;
 const APPS_ANSWERED: usize = 30;
+const MAX_SITES: usize = 300;
+const SITES_ANSWERED: usize = 30;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppUsage {
@@ -21,6 +23,27 @@ pub struct AppUsage {
     pub exe: String,
     pub name: String,
     pub secs: u32,
+    /// Part of `secs` that is also in `sites` (browsers).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub in_sites: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SiteUsage {
+    /// Main address ("youtube.com"); empty for the sum of the smallest ones.
+    pub site: String,
+    pub secs: u32,
+}
+
+/// What to start or stop recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Track {
+    Usage(bool),
+    Sites(bool),
 }
 
 /// Local date and time of the computer.
@@ -35,6 +58,8 @@ pub struct DayUsage {
     /// Seconds of use in each hour.
     pub hours: [u32; 24],
     pub apps: Vec<AppUsage>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sites: Vec<SiteUsage>,
     /// Periods the computer was on: first and last minute of each, since midnight.
     pub on: Vec<(u16, u16)>,
 }
@@ -42,6 +67,9 @@ pub struct DayUsage {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UsageReport {
     pub tracking: bool,
+    /// The sites are being recorded too.
+    #[serde(default)]
+    pub sites: bool,
     pub today: String,
     /// Oldest first, ending on the day asked. Days with nothing recorded come empty.
     pub days: Vec<DayUsage>,
@@ -59,8 +87,9 @@ impl DayUsage {
         self.active == 0 && self.idle == 0
     }
 
-    /// `app` (file name, readable name): `None` while nobody is using the computer.
-    pub fn add(&mut self, hour: usize, secs: u32, app: Option<(&str, &str)>) {
+    /// `app` (file name, readable name): `None` while nobody is using the computer. `site`: the one
+    /// open in it, if it is a browser and the sites are being recorded.
+    pub fn add(&mut self, hour: usize, secs: u32, app: Option<(&str, &str)>, site: Option<&str>) {
         let Some((exe, name)) = app else {
             self.idle += secs;
             return;
@@ -69,17 +98,35 @@ impl DayUsage {
         if let Some(h) = self.hours.get_mut(hour) {
             *h += secs;
         }
-        self.add_app(exe, name, secs);
+        let in_site = site.is_some_and(|s| self.add_site(s, secs));
+        self.add_app(exe, name, secs, if in_site { secs } else { 0 });
     }
 
-    fn add_app(&mut self, exe: &str, name: &str, secs: u32) {
+    /// `false`: too many already.
+    fn add_site(&mut self, site: &str, secs: u32) -> bool {
+        if let Some(s) = self.sites.iter_mut().find(|s| s.site == site) {
+            s.secs += secs;
+        } else if self.sites.len() < MAX_SITES {
+            self.sites.push(SiteUsage {
+                site: site.into(),
+                secs,
+            });
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn add_app(&mut self, exe: &str, name: &str, secs: u32, in_sites: u32) {
         if let Some(a) = self.apps.iter_mut().find(|a| a.exe == exe) {
             a.secs += secs;
+            a.in_sites += in_sites;
         } else if self.apps.len() < MAX_APPS {
             self.apps.push(AppUsage {
                 exe: exe.into(),
                 name: name.into(),
                 secs,
+                in_sites,
             });
         }
     }
@@ -91,7 +138,10 @@ impl DayUsage {
             *a += b;
         }
         for a in &other.apps {
-            self.add_app(&a.exe, &a.name, a.secs);
+            self.add_app(&a.exe, &a.name, a.secs, a.in_sites);
+        }
+        for s in &other.sites {
+            self.add_site(&s.site, s.secs);
         }
     }
 
@@ -99,9 +149,18 @@ impl DayUsage {
     pub fn summarize(&mut self) {
         self.apps.sort_by_key(|a| std::cmp::Reverse(a.secs));
         if self.apps.len() > APPS_ANSWERED {
-            let secs = self.apps.drain(APPS_ANSWERED - 1..).map(|a| a.secs).sum();
+            let rest = self.apps.split_off(APPS_ANSWERED - 1);
             self.apps.push(AppUsage {
-                secs,
+                secs: rest.iter().map(|a| a.secs).sum(),
+                in_sites: rest.iter().map(|a| a.in_sites).sum(),
+                ..Default::default()
+            });
+        }
+        self.sites.sort_by_key(|s| std::cmp::Reverse(s.secs));
+        if self.sites.len() > SITES_ANSWERED {
+            let rest = self.sites.split_off(SITES_ANSWERED - 1);
+            self.sites.push(SiteUsage {
+                secs: rest.iter().map(|s| s.secs).sum(),
                 ..Default::default()
             });
         }
@@ -174,17 +233,19 @@ mod tests {
     #[test]
     fn adds_active_and_idle_time() {
         let mut d = DayUsage::new("2026-12-29");
-        d.add(9, 5, Some(("chrome.exe", "Google Chrome")));
-        d.add(9, 5, Some(("chrome.exe", "Google Chrome")));
-        d.add(10, 5, Some(("excel.exe", "Excel")));
-        d.add(10, 5, None);
+        let chrome = Some(("chrome.exe", "Google Chrome"));
+        d.add(9, 5, chrome, None);
+        d.add(9, 5, chrome, Some("a.com"));
+        d.add(10, 5, Some(("excel.exe", "Excel")), None);
+        d.add(10, 5, None, None);
         assert_eq!((d.active, d.idle), (15, 5));
         assert_eq!((d.hours[9], d.hours[10]), (10, 5));
         let mut total = d.clone();
         total.merge(&d);
         assert_eq!((total.active, total.idle, total.hours[9]), (30, 10, 20));
         assert_eq!(total.apps.len(), 2);
-        assert_eq!(total.apps[0].secs, 20);
+        assert_eq!((total.apps[0].secs, total.apps[0].in_sites), (20, 10));
+        assert_eq!((total.sites.len(), total.sites[0].secs), (1, 10));
     }
 
     #[test]
@@ -192,13 +253,27 @@ mod tests {
         let mut d = DayUsage::new("2026-12-29");
         for i in 0..80 {
             let exe = format!("p{i}.exe");
-            d.add(8, i + 1, Some((&exe, &exe)));
+            let site = format!("s{}.com", i % 40);
+            d.add(8, i + 1, Some((&exe, &exe)), Some(&site));
         }
         d.summarize();
+        assert_eq!(d.sites.len(), SITES_ANSWERED);
+        assert_eq!(d.sites.last().unwrap().site, "");
+        assert_eq!(d.sites.iter().map(|s| s.secs).sum::<u32>(), d.active);
+        assert_eq!(d.apps.iter().map(|a| a.in_sites).sum::<u32>(), d.active);
         assert_eq!(d.apps.len(), APPS_ANSWERED);
         assert_eq!(d.apps[0].secs, 80);
         assert_eq!(d.apps.last().unwrap().exe, "");
         assert_eq!(d.apps.iter().map(|a| a.secs).sum::<u32>(), d.active);
+    }
+
+    /// Files of before the sites, and computers without them.
+    #[test]
+    fn days_without_sites_still_open() {
+        let old = r#"{"day":"2026-12-29","active":5,"idle":0,"hours":[5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"apps":[{"exe":"a.exe","name":"A","secs":5}],"on":[]}"#;
+        let d: DayUsage = serde_json::from_str(old).unwrap();
+        assert_eq!((d.apps[0].in_sites, d.sites.len()), (0, 0));
+        assert_eq!(serde_json::to_string(&d).unwrap(), old);
     }
 
     #[test]
@@ -242,7 +317,7 @@ mod tests {
         let mut d = DayUsage::new("2026-12-29");
         for i in 0..MAX_APPS {
             let exe = format!("{i:03}{}", "x".repeat(57));
-            d.add(8, 80_000, Some((&exe, &exe)));
+            d.add(8, 80_000, Some((&exe, &exe)), Some(&exe));
         }
         d.summarize();
         let days = vec![d; WINDOW];

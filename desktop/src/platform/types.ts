@@ -1,4 +1,4 @@
-import type { LocalAuditRow, Monitor, Permissions, Settings, UsageReport } from '../net/protocol';
+import type { LocalAuditRow, Monitor, Permissions, Settings, Track, UsageReport } from '../net/protocol';
 
 export interface Identity {
   publicKey: string;
@@ -117,9 +117,9 @@ export interface Platform {
   /** Tempo de uso deste computador (precisa do serviço do Windows). */
   usage?: {
     /** null: o serviço não está instalado. */
-    tracking(): Promise<boolean | null>;
+    tracking(): Promise<{ usage: boolean; sites: boolean } | null>;
     report(until?: string): Promise<UsageReport>;
-    track(on: boolean): Promise<void>;
+    track(track: Track): Promise<void>;
   };
   host: HostApi | null;
 }

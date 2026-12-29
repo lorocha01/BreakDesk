@@ -23,7 +23,7 @@ import { platform } from '../platform';
 import { controller } from '../session/controller';
 import { forgetPeer } from '../session/trust';
 import { notify, setApp, toast, useApp } from '../store/app';
-import type { AccessSettings, ApprovalMode, PasswordUse, Permissions, QualityPreset, Settings } from '../net/protocol';
+import type { AccessSettings, ApprovalMode, PasswordUse, Permissions, QualityPreset, Settings, Track } from '../net/protocol';
 import type { AccountDevice, UserInfo } from '../net/api';
 import { UpdateBar } from '../components/UpdateBar';
 import { checkForUpdate } from '../session/updater';
@@ -379,17 +379,23 @@ function SecuritySection({ settings, update }: { settings: Settings; update: (p:
 /** Senha permanente: o núcleo Rust guarda só o hash Argon2id (secrets.json); o texto nunca é persistido. */
 function TrackingRow() {
   const tracking = useApp((s) => s.tracking);
+  const sites = useApp((s) => s.trackingSites);
   if (tracking == null) return null;
-  const change = async (on: boolean) => {
-    await platform.usage!.track(on).catch((e) => toast('error', String(e)));
+  const change = async (what: Track['what'], on: boolean) => {
+    await platform.usage!.track({ what, on }).catch((e) => toast('error', String(e)));
     await refreshUsageNotice();
   };
   return (
     <>
       <div className="set-divider" />
       <Row title={t.usage.setting} hint={`${t.usage.what} ${t.usage.whoSees}`}>
-        <Switch checked={tracking} onChange={(on) => void change(on)} label={t.usage.setting} testId="setting-tracking" />
+        <Switch checked={tracking} onChange={(on) => void change('usage', on)} label={t.usage.setting} testId="setting-tracking" />
       </Row>
+      {tracking && (
+        <Row title={t.sites.setting} hint={t.sites.what}>
+          <Switch checked={sites} onChange={(on) => void change('sites', on)} label={t.sites.setting} testId="setting-sites" />
+        </Row>
+      )}
     </>
   );
 }

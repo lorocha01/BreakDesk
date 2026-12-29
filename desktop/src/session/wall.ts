@@ -1,7 +1,7 @@
 // Monitoramento: até quatro computadores ao vivo ao mesmo tempo, em imagem pequena e sem controle.
 // Ampliar entrega a mesma conexão à tela de sessão (AppState.viewer), que controla; voltar a devolve.
 // As senhas ficam só na memória, para reconectar sozinho quando a ligação cai.
-import type { ServerMessage, SessionStartedPayload } from '../net/protocol';
+import type { ServerMessage, SessionStartedPayload, Track } from '../net/protocol';
 import { t } from '../i18n';
 import { digitsOnly, uid } from '../lib/format';
 import { platform } from '../platform';
@@ -99,7 +99,7 @@ export class Wall {
     this.links[index]!.session?.setViewport(w, h);
   }
 
-  usage(index: number, until?: string, track?: boolean): Promise<UsageAnswer> {
+  usage(index: number, until?: string, track?: Track): Promise<UsageAnswer> {
     return this.links[index]!.session?.usage(until, track) ?? Promise.resolve('offline');
   }
 

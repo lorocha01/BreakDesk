@@ -111,7 +111,9 @@ export interface DayUsage {
   /** Segundos em uso em cada hora. */
   hours: number[];
   /** `exe` vazio: a soma dos menos usados. */
-  apps: { exe: string; name: string; secs: number }[];
+  apps: { exe: string; name: string; secs: number; /** Parte de `secs` que também está em `sites`. */ in_sites?: number }[];
+  /** Só o endereço principal; `site` vazio: a soma dos menos acessados. */
+  sites?: { site: string; secs: number }[];
   /** Períodos em que ficou ligado, em minutos desde a meia-noite. */
   on: [number, number][];
 }
@@ -119,13 +121,22 @@ export interface DayUsage {
 /** Sete dias, do mais antigo para o pedido. */
 export interface UsageReport {
   tracking: boolean;
+  /** Os sites também são registrados. Ausente: versão que ainda não sabe fazer isso. */
+  sites?: boolean;
   today: string;
   days: DayUsage[];
+}
+
+/** O que ligar ou desligar no registro. */
+export interface Track {
+  what: 'usage' | 'sites';
+  on: boolean;
 }
 
 export type ViewerControlMsg =
   | { t: 'usage'; until?: string }
   | { t: 'track_usage'; on: boolean }
+  | { t: 'track_sites'; on: boolean }
   | { t: 'auth'; password: string }
   | { t: 'mm'; x: number; y: number }
   | { t: 'md'; b: number }

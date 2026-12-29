@@ -1,5 +1,5 @@
 // De onde vem o tempo de uso: um computador do monitoramento, pela sessão aberta, ou este.
-import type { DayUsage, UsageReport } from '../net/protocol';
+import type { DayUsage, Track, UsageReport } from '../net/protocol';
 import { addDays, periodDays, type Period } from '../lib/days';
 import { platform } from '../platform';
 import { controller } from './controller';
@@ -10,10 +10,14 @@ export type Source = 'here' | number;
 export type Problem = Exclude<UsageAnswer, UsageReport>;
 export const problem = (a: UsageAnswer | null): a is Problem => typeof a === 'string';
 
-export async function ask(source: Source, until?: string, track?: boolean): Promise<UsageAnswer> {
-  if (source !== 'here') return controller.wall.usage(source, until, track);
+export async function ask(source: Source, until?: string, track?: Track): Promise<UsageAnswer> {
+  if (source !== 'here') {
+    const now = track && (await controller.wall.usage(source, undefined, track));
+    // Essa resposta é sempre a da semana de hoje.
+    return now && (problem(now) || !until) ? now : controller.wall.usage(source, until);
+  }
   try {
-    if (track != null) {
+    if (track) {
       await platform.usage!.track(track);
       void refreshUsageNotice();
     }

@@ -96,7 +96,8 @@
 - Auditoria e histórico do servidor são apagados depois de 190 dias (`RETENTION_DAYS`, 0 desliga).
 - **Tempo de uso** (desligado por padrão): fica só no próprio computador, por 90 dias, e nunca vai para o
   servidor. Só uma sessão aberta com a senha permanente lê, liga ou desliga; tudo isso entra na auditoria
-  local. Guarda programas e horários, nunca tela, teclas, títulos de janela ou sites. Quem usa o computador
+  local. Guarda programas e horários, nunca tela, teclas ou títulos de janela. Os sites são uma
+  escolha à parte: só o endereço principal, sem janelas anônimas nem texto digitado (ver `SERVICO.md`). Quem usa o computador
   vê um aviso enquanto o registro está ligado: não existe modo escondido.
 - O texto do chat e os nomes de arquivos não vão para os logs. Os nomes ficam só na auditoria local.
 

@@ -6,12 +6,14 @@ const APP = 'http://localhost:1420';
 
 /**
  * Resposta do computador simulado. Roda dentro da página dele.
+ * `opts.sites`: ausente numa versão que ainda não registra sites.
  * `opts.usage`: 'old' não responde; 'password' recusa; true/false: registro ligado ou não.
  */
 function answerUsage(m, opts) {
   if (opts.usage === 'old') return null;
   if (opts.usage === 'password') return { t: 'usage', reason: 'password' };
   if (m.t === 'track_usage') opts.usage = m.on;
+  if (m.t === 'track_sites') opts.sites = m.on;
   const programs = [
     ['chrome.exe', 'Google Chrome'],
     ['excel.exe', 'Microsoft Excel'],
@@ -41,18 +43,27 @@ function answerUsage(m, opts) {
       left -= secs;
       return { exe, name, secs };
     });
+    // Quase todo o tempo do navegador em sites; o resto é janela anônima ou página do próprio navegador.
+    let web = Math.round(apps[0].secs * 0.8);
+    if (opts.sites && web) apps[0].in_sites = web;
+    const names = 'docs.google.com youtube.com sistema.empresa.com.br mail.google.com instagram.com netflix.com web.whatsapp.com g1.globo.com 192.168.0.10'.split(' ');
+    const sites = [...names, ''].map((site, i) => {
+      const secs = i === names.length ? web : Math.round(web * 0.4);
+      web -= secs;
+      return { site, secs };
+    });
     const on = [
       [482, 721],
       [779, 1085],
     ];
-    return { day, active, idle: off ? 0 : 5400, hours, apps: off ? [] : apps, on: off ? [] : on };
+    return { day, active, idle: off ? 0 : 5400, hours, apps: off ? [] : apps, ...(opts.sites && !off ? { sites } : {}), on: off ? [] : on };
   });
-  return { t: 'usage', report: { tracking: opts.usage, today: '2026-12-29', days } };
+  return { t: 'usage', report: { tracking: opts.usage, sites: opts.sites, today: '2026-12-29', days } };
 }
 
 async function usageScenario(browser, check, { fakeHost, server, out }) {
   const pcs = [
-    { name: 'RECEPCAO', usage: true, history: true },
+    { name: 'RECEPCAO', usage: true, history: true, sites: false },
     { name: 'FINANCEIRO', usage: false },
     { name: 'ESTOQUE', usage: 'password' },
     { name: 'VENDAS', usage: 'old' },
@@ -115,6 +126,24 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   await page.uncheck(at('count-idle'));
   await page.waitForTimeout(500);
   await shot('hoje');
+
+  // sites: desligados de fábrica, e valem no lugar da marcação do navegador
+  check((await text('usage-sites')).includes('Janelas anônimas ficam de fora') && !(await page.isVisible(at('usage-site'))), 'sites start off, and it says what would be recorded');
+  await shot('sites-desligado');
+  await page.click(at('sites-toggle'));
+  await page.waitForSelector(at('usage-site'));
+  check(await hosts[0].page.evaluate(() => window.__host.received.some((m) => m.t === 'track_sites' && m.on)), 'turning the sites on reaches the computer');
+  check((await page.$$(at('usage-site'))).length === 8 && (await text('usage-active')) === today, 'the most visited sites; the time in use stays the same');
+  const added = async () => (await Promise.all(['work', 'neutral', 'waste'].map(async (k) => minutes(await text('split-' + k))))).reduce((a, b) => a + b, 0);
+  check(Math.abs((await added()) - minutes(today)) <= 2, 'a site is not counted twice, in it and in the browser');
+  check((await page.inputValue(at('site-kind-docs.google.com'))) === 'work' && (await page.inputValue(at('site-kind-youtube.com'))) === 'neutral', 'only clear cases come suggested');
+  const wasted = minutes(await text('split-waste'));
+  await page.selectOption(at('site-kind-youtube.com'), 'waste');
+  const youtube = minutes(await page.textContent('[data-testid=usage-site]:nth-child(2) .usage-app-time'));
+  check(Math.abs(minutes(await text('split-waste')) - wasted - youtube) <= 1, `marking a site moves its time (${youtube} min)`);
+  await page.locator(at('usage-sites')).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('sites');
   await page.click(at('usage-day-2026-12-28'));
   check((await text('usage-off')) === '18:05' && (await text('usage-active')) !== today, 'another day: other numbers, and when it was turned off');
   await page.hover('.usage-col:nth-child(4)');
@@ -132,6 +161,7 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   await shot('desligado');
   await page.click(at('usage-turn-on'));
   await page.waitForSelector(at('usage-body'));
+  check((await text('usage-sites')).includes('Atualize') && !(await page.isVisible(at('sites-toggle'))), 'a version without sites is told apart');
   check(await hosts[1].page.evaluate(() => window.__host.received.some((m) => m.t === 'track_usage' && m.on)), 'turning the record on reaches the computer');
 
   await page.click(at('usage-pc-2'));
@@ -167,9 +197,9 @@ async function usageScenario(browser, check, { fakeHost, server, out }) {
   check(true, 'last month');
   await page.click('[data-testid=monitor-tab] button:nth-child(2)');
 
-  await page.evaluate(async () => (await import('/src/store/app.ts')).setApp({ tracking: true }));
+  await page.evaluate(async () => (await import('/src/store/app.ts')).setApp({ tracking: true, trackingSites: true }));
   await page.waitForSelector(at('tracking-notice'));
-  check(true, 'whoever uses a recorded computer sees the notice');
+  check((await text('tracking-notice')).includes('sites'), 'whoever uses a recorded computer sees the notice');
   await page.click(at('usage-pc-0'));
   await page.waitForSelector(at('usage-body'));
   await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));

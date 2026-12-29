@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { t } from '../i18n';
-import { DayProductivity, KindSelect } from '../components/Productivity';
+import { DayProductivity, KindSelect, setRules } from '../components/Productivity';
 import { addDays, daysBetween, longDay, weekday } from '../lib/days';
 import { formatId, hoursMinutes } from '../lib/format';
-import { kindOf, productive, split } from '../lib/productivity';
-import type { DayUsage } from '../net/protocol';
+import { kindOf, kindOfSite, productive, split, type Kind } from '../lib/productivity';
+import type { DayUsage, Track } from '../net/protocol';
 import { platform } from '../platform';
 import { controller } from '../session/controller';
 import { ask, problem, type Source } from '../session/usageSource';
@@ -15,7 +15,7 @@ import { useApp } from '../store/app';
 const REFRESH_MS = 60_000;
 /** O registro guarda 90 dias. */
 const KEEP_DAYS = 90;
-const TOP_APPS = 8;
+const TOP = 8;
 
 const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
@@ -70,7 +70,7 @@ function Computer({ source, pc, name }: { source: Source; pc: string; name: stri
   const turn = useRef(0);
 
   const load = useCallback(
-    async (end?: string, track?: boolean) => {
+    async (end?: string, track?: Track) => {
       const mine = ++turn.current;
       setBusy(true);
       const a = await ask(source, end, track);
@@ -105,7 +105,7 @@ function Computer({ source, pc, name }: { source: Source; pc: string; name: stri
       </div>
     );
 
-  const { days, today, tracking } = answer;
+  const { days, today, tracking, sites } = answer;
   const current = days.find((d) => d.day === day) ?? days[days.length - 1]!;
   const hasData = days.some((d) => d.active + d.idle > 0);
   const parts = split([current], rules);
@@ -122,7 +122,7 @@ function Computer({ source, pc, name }: { source: Source; pc: string; name: stri
         <strong>{t.usage.off}</strong>
         <p>{t.usage.what}</p>
         <p>{t.usage.telling}</p>
-        <button className="btn btn-primary" onClick={() => void load(undefined, true)} disabled={busy} data-testid="usage-turn-on">
+        <button className="btn btn-primary" onClick={() => void load(undefined, { what: 'usage', on: true })} disabled={busy} data-testid="usage-turn-on">
           {t.usage.turnOn}
         </button>
       </div>
@@ -136,10 +136,13 @@ function Computer({ source, pc, name }: { source: Source; pc: string; name: stri
         {current.active > 0 && <DayProductivity split={parts} pc={pc} name={name} />}
         <Hours day={current} />
       </section>
-      <Programs key={current.day} day={current} />
+      <div className="usage-side" key={current.day}>
+        <Programs day={current} />
+        <SitesCard day={current} on={sites} tracking={tracking} busy={busy} onTurn={(on) => void load(until, { what: 'sites', on })} />
+      </div>
       <footer className="usage-foot">
-        <span>{tracking ? t.usage.whatShort : t.usage.stopped}</span>
-        <button className="btn btn-ghost btn-sm" onClick={() => void load(until, !tracking)} disabled={busy} data-testid="usage-toggle">
+        <span>{!tracking ? t.usage.stopped : sites ? t.sites.whatShort : t.usage.whatShort}</span>
+        <button className="btn btn-ghost btn-sm" onClick={() => void load(until, { what: 'usage', on: !tracking })} disabled={busy} data-testid="usage-toggle">
           {tracking ? t.usage.turnOff : t.usage.turnOn}
         </button>
       </footer>
@@ -253,31 +256,82 @@ function Hours({ day }: { day: DayUsage }) {
   );
 }
 
+interface Item {
+  key: string;
+  name: string;
+  secs: number;
+  kind: Kind;
+  /** Ausente: a soma dos menores, que não tem um tipo. */
+  onKind?: (k: Kind) => void;
+}
+
 function Programs({ day }: { day: DayUsage }) {
-  const [all, setAll] = useState(false);
   const rules = useApp((s) => s.rules);
-  const apps = all ? day.apps : day.apps.slice(0, TOP_APPS);
-  const max = Math.max(1, ...day.apps.map((a) => a.secs));
+  const items = day.apps.map((a) => ({
+    key: a.exe,
+    name: a.exe ? a.name : t.usage.others,
+    secs: a.secs,
+    kind: kindOf(a.exe, rules),
+    onKind: a.exe ? (k: Kind) => setRules({ kinds: { ...rules.kinds, [a.exe]: k } }) : undefined,
+  }));
   return (
     <section className="card usage-apps">
       <h2>{t.usage.programs}</h2>
-      {apps.length > 0 && <p className="usage-hint">{t.productivity.hint}</p>}
-      {apps.length === 0 && <p className="usage-none">{t.usage.nothing}</p>}
-      <ol>
-        {apps.map((a) => (
-          <li key={a.exe} title={a.exe} data-testid="usage-app">
-            <span className="usage-app-name">{a.exe ? a.name : t.usage.others}</span>
-            {a.exe && <KindSelect exe={a.exe} name={a.name} />}
-            <span className="usage-app-time tabular">{hoursMinutes(a.secs)}</span>
-            <span className={`usage-app-bar kind-${kindOf(a.exe, rules)}`} style={{ '--v': a.secs / max } as CSSProperties} />
-          </li>
-        ))}
-      </ol>
-      {day.apps.length > TOP_APPS && (
-        <button className="btn btn-ghost btn-sm" onClick={() => setAll(!all)}>
-          {all ? t.usage.fewer : t.usage.more(day.apps.length - TOP_APPS)}
+      {items.length > 0 ? <p className="usage-hint">{t.productivity.hint}</p> : <p className="usage-none">{t.usage.nothing}</p>}
+      <Ranking items={items} row="usage-app" select="kind" />
+    </section>
+  );
+}
+
+/** `on` ausente: a versão daquele computador ainda não registra sites. */
+function SitesCard({ day, on, tracking, busy, onTurn }: { day: DayUsage; on?: boolean; tracking: boolean; busy: boolean; onTurn: (on: boolean) => void }) {
+  const rules = useApp((s) => s.rules);
+  const items = (day.sites ?? []).map((p) => ({
+    key: p.site,
+    name: p.site || t.sites.others,
+    secs: p.secs,
+    kind: kindOfSite(p.site, rules),
+    onKind: p.site ? (k: Kind) => setRules({ sites: { ...rules.sites, [p.site]: k } }) : undefined,
+  }));
+  if (!tracking && !items.length) return null;
+  return (
+    <section className="card usage-apps" data-testid="usage-sites">
+      <h2>{t.sites.title}</h2>
+      {items.length > 0 ? (
+        <p className="usage-hint">{t.sites.hint}</p>
+      ) : (
+        <p className="usage-none">{on == null ? t.sites.old : on ? t.sites.nothing : t.sites.what}</p>
+      )}
+      <Ranking items={items} row="usage-site" select="site-kind" />
+      {tracking && on != null && (
+        <button className={`btn btn-sm ${on ? 'btn-ghost' : 'btn-secondary'}`} onClick={() => onTurn(!on)} disabled={busy} data-testid="sites-toggle">
+          {on ? t.sites.turnOff : t.sites.turnOn}
         </button>
       )}
     </section>
+  );
+}
+
+function Ranking({ items, row, select }: { items: Item[]; row: string; select: string }) {
+  const [all, setAll] = useState(false);
+  const max = Math.max(1, ...items.map((i) => i.secs));
+  return (
+    <>
+      <ol>
+        {(all ? items : items.slice(0, TOP)).map((i) => (
+          <li key={i.key} title={i.key} data-testid={row}>
+            <span className="usage-app-name">{i.name}</span>
+            {i.onKind && <KindSelect name={i.name} kind={i.kind} onChange={i.onKind} testId={`${select}-${i.key}`} />}
+            <span className="usage-app-time tabular">{hoursMinutes(i.secs)}</span>
+            <span className={`usage-app-bar kind-${i.kind}`} style={{ '--v': i.secs / max } as CSSProperties} />
+          </li>
+        ))}
+      </ol>
+      {items.length > TOP && (
+        <button className="btn btn-ghost btn-sm" onClick={() => setAll(!all)}>
+          {all ? t.usage.fewer : t.usage.more(items.length - TOP)}
+        </button>
+      )}
+    </>
   );
 }

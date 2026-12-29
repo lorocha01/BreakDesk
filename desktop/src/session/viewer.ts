@@ -7,6 +7,7 @@ import {
   type SessionMetrics,
   type SessionStartedPayload,
   type SignalData,
+  type Track,
   type UsageReport,
   type ViewerControlMsg,
 } from '../net/protocol';
@@ -432,8 +433,8 @@ export class ViewerSession {
   private usageWaiting: ((r: UsageAnswer) => void)[] = [];
 
   /** Tempo de uso daquele computador. `track` liga ou desliga o registro antes de responder. */
-  usage(until?: string, track?: boolean): Promise<UsageAnswer> {
-    const sent = this.sendControl(track == null ? { t: 'usage', until } : { t: 'track_usage', on: track });
+  usage(until?: string, track?: Track): Promise<UsageAnswer> {
+    const sent = this.sendControl(track ? { t: track.what === 'sites' ? 'track_sites' : 'track_usage', on: track.on } : { t: 'usage', until });
     if (!sent) return Promise.resolve('offline');
     return new Promise((resolve) => {
       this.usageWaiting.push(resolve);

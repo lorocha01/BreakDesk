@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use crate::ipc::Comeback;
 use crate::protocol::RestartSupport;
-use crate::usage::UsageReport;
+use crate::usage::{Track, UsageReport};
 use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
@@ -89,7 +89,7 @@ pub trait LocalControls: Send + Sync + 'static {
     fn usage(&self, _until: Option<String>) -> anyhow::Result<UsageReport> {
         anyhow::bail!("tempo de uso disponível só com o serviço do BreakDesk")
     }
-    fn track_usage(&self, _on: bool) -> anyhow::Result<()> {
+    fn track(&self, _what: Track) -> anyhow::Result<()> {
         anyhow::bail!("tempo de uso disponível só com o serviço do BreakDesk")
     }
 }
@@ -141,8 +141,13 @@ impl LocalControls for SystemControls {
             .usage
             .ok_or_else(|| anyhow::anyhow!("sem resposta"))
     }
-    fn track_usage(&self, on: bool) -> anyhow::Result<()> {
-        crate::win::service::call(crate::ipc::ServiceMsg::TrackUsage(on)).map(drop)
+    fn track(&self, what: Track) -> anyhow::Result<()> {
+        use crate::ipc::ServiceMsg::{TrackSites, TrackUsage};
+        crate::win::service::call(match what {
+            Track::Usage(on) => TrackUsage(on),
+            Track::Sites(on) => TrackSites(on),
+        })
+        .map(drop)
     }
 }
 

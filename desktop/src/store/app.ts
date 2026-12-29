@@ -232,6 +232,8 @@ export interface AppState {
   rules: Rules;
   /** O tempo de uso deste computador está sendo registrado; null: não se sabe. */
   tracking: boolean | null;
+  /** E os sites também. */
+  trackingSites: boolean;
   host: HostState | null;
   incoming: IncomingRequest[];
   /** A janela própria do pedido não abriu: mostra dentro do aplicativo. */
@@ -302,6 +304,7 @@ export const useApp = create<AppState>(() => ({
   monitorTab: 'screens',
   rules: loadRules(),
   tracking: null,
+  trackingSites: false,
   host: null,
   incoming: [],
   incomingInApp: false,

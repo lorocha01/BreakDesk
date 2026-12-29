@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { t } from '../i18n';
 import { hoursMinutes } from '../lib/format';
-import { kindOf, KINDS, loss, money, parseMoney, saveRules, type Kind, type Rules, type Split } from '../lib/productivity';
+import { KINDS, loss, money, parseMoney, saveRules, type Kind, type Rules, type Split } from '../lib/productivity';
 import { getApp, setApp, useApp } from '../store/app';
 
 export function setRules(patch: Partial<Rules>): void {
@@ -18,16 +18,14 @@ export function SplitBar({ split }: { split: Split }) {
   );
 }
 
-export function KindSelect({ exe, name }: { exe: string; name: string }) {
-  const rules = useApp((s) => s.rules);
-  const kind = kindOf(exe, rules);
+export function KindSelect({ name, kind, onChange, testId }: { name: string; kind: Kind; onChange: (k: Kind) => void; testId: string }) {
   return (
     <select
       className={`kind-select kind-${kind}`}
       value={kind}
-      onChange={(e) => setRules({ kinds: { ...rules.kinds, [exe]: e.target.value as Kind } })}
+      onChange={(e) => onChange(e.target.value as Kind)}
       aria-label={t.productivity.kindOf(name)}
-      data-testid={`kind-${exe}`}
+      data-testid={testId}
     >
       {KINDS.map((k) => (
         <option key={k} value={k}>

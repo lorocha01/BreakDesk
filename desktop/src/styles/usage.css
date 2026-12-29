@@ -86,6 +86,10 @@
 .usage-apps {
   padding: 18px 20px;
 }
+.usage-side {
+  display: grid;
+  gap: 14px;
+}
 .usage-day {
   display: grid;
   gap: 20px;
@@ -282,6 +286,9 @@
   border-radius: 0 4px 4px 0;
   background: var(--kind);
 }
+.usage-apps .btn-secondary {
+  margin-top: 6px;
+}
 .usage-none {
   color: var(--text-3);
   font-size: 13.5px;
@@ -296,7 +303,7 @@
   font-size: 12.5px;
 }
 
-.usage-apps .btn {
+.usage-apps .btn-ghost {
   margin-left: -12px;
 }
 

@@ -136,7 +136,7 @@ async function fakeHost(page, server, opts) {
           }
           if (m.t === 'quality') H.quality = m;
           if (m.t === 'viewport') H.viewport = m;
-          if (m.t === 'usage' || m.t === 'track_usage') {
+          if (['usage', 'track_usage', 'track_sites'].includes(m.t)) {
             const answer = answerUsage(m, opts);
             if (answer) control.send(JSON.stringify(answer));
           }

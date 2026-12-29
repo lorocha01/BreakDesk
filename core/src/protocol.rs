@@ -201,6 +201,9 @@ pub enum ControlIn {
     /// Starts or stops recording it; answered with `usage` too.
     #[serde(rename = "track_usage")]
     TrackUsage { on: bool },
+    /// The same for the sites, a separate choice.
+    #[serde(rename = "track_sites")]
+    TrackSites { on: bool },
     #[serde(rename = "ping")]
     Ping {
         id: serde_json::Value,

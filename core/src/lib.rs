@@ -18,6 +18,7 @@ pub mod keymap;
 pub mod local_control;
 pub mod protocol;
 pub mod settings;
+pub mod sites;
 pub mod usage;
 #[cfg(windows)]
 pub mod win;

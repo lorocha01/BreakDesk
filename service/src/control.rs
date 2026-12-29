@@ -48,6 +48,7 @@ fn serve(mut conn: File) -> Result<()> {
         version: VERSION.into(),
         is_server: store::server_script().is_some(),
         tracking: store::tracking(),
+        sites: store::sites(),
         ..Default::default()
     };
     let mut held = None;
@@ -71,6 +72,10 @@ fn serve(mut conn: File) -> Result<()> {
         ServiceMsg::TrackUsage(on) => {
             tracing::info!("registro do tempo de uso: {on}");
             store::set_tracking(on)
+        }
+        ServiceMsg::TrackSites(on) => {
+            tracing::info!("registro dos sites: {on}");
+            store::set_sites(on)
         }
         ServiceMsg::HoldWinL => win_l::hold(peer.session).map(|h| held = Some(h)),
         ServiceMsg::Update { signature, len } => install(&mut conn, &signature, len, peer.session),

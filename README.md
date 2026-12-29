@@ -26,10 +26,14 @@ relay TURN quando não permite.
 - **Tempo de uso:** em cada computador, quanto tempo ficou em uso e parado, em quais programas, e quando
   ligou e desligou. Vem desligado; com ele ligado, quem usa o computador vê um aviso fixo. Os dados ficam
   no próprio computador (90 dias) e só aparecem para quem entra com a senha permanente. Não registra
-  tela, teclas, conversas nem sites.
+  tela, teclas nem conversas.
+- **Sites:** um registro à parte, também desligado de fábrica: tempo em cada site no Chrome, Edge e Firefox. Só
+  o endereço principal (`youtube.com`), nunca a página, a pesquisa ou o que é digitado; janelas anônimas ficam
+  de fora. Cada site é marcado como trabalho, neutro ou distração, no lugar da marcação do navegador.
 - **Produtividade:** cada programa é marcado como trabalho, neutro ou distração; com o valor da hora, sai a
   porcentagem produtiva e o prejuízo por computador, e a planilha de 7 dias, 30 dias ou do mês passado. As
-  marcações e os valores ficam só no BreakDesk de quem acompanha. O navegador conta como um programa só.
+  marcações e os valores ficam só no BreakDesk de quem acompanha. Sem o registro de sites, o
+  navegador conta como um programa só.
 - **Arquivos:** navegador do disco remoto, envio e recebimento de arquivos e **pastas**,
   barra de progresso, velocidade, tempo restante e cancelamento.
 - **Comunicação:** chat durante a sessão e notificações de conexão e desconexão.

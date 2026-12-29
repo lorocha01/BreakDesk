@@ -24,7 +24,7 @@ use breakdesk_core::protocol::{
     IceCandidate, Permissions, QualityPreset, RestartSupport, SessionMode, SignalData,
 };
 
-use breakdesk_core::usage::{DayUsage, UsageReport};
+use breakdesk_core::usage::{DayUsage, Track, UsageReport};
 
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
@@ -608,6 +608,7 @@ struct FakeControls {
     display: Mutex<Option<(u32, u32)>>,
     restart: Mutex<Option<Comeback>>,
     tracking: Mutex<bool>,
+    sites: Mutex<bool>,
 }
 
 struct FakeGuard(Arc<Mutex<bool>>);
@@ -672,12 +673,16 @@ impl LocalControls for FakeControls {
         let day = until.unwrap_or("2026-12-29".into());
         Ok(UsageReport {
             tracking: *self.tracking.lock().unwrap(),
+            sites: *self.sites.lock().unwrap(),
             today: "2026-12-29".into(),
             days: vec![DayUsage::new(&day)],
         })
     }
-    fn track_usage(&self, on: bool) -> anyhow::Result<()> {
-        *self.tracking.lock().unwrap() = on;
+    fn track(&self, what: Track) -> anyhow::Result<()> {
+        match what {
+            Track::Usage(on) => *self.tracking.lock().unwrap() = on,
+            Track::Sites(on) => *self.sites.lock().unwrap() = on,
+        }
         Ok(())
     }
 }
@@ -800,13 +805,21 @@ async fn time_of_use_needs_the_permanent_password() {
             send(json!({"t":"track_usage","on":true})).await;
             let u = next_text(&mut dc_rx, "control", "usage").await;
             assert_eq!(u["report"]["tracking"], true);
+            assert_eq!(u["report"]["sites"], false);
+            send(json!({"t":"track_sites","on":true})).await;
+            let u = next_text(&mut dc_rx, "control", "usage").await;
+            assert_eq!(u["report"]["sites"], true);
         } else {
+            send(json!({"t":"track_sites","on":true})).await;
+            let u = next_text(&mut dc_rx, "control", "usage").await;
+            assert_eq!(u["reason"], "password");
             assert_eq!(u, json!({"t":"usage","reason":"password"}));
             send(json!({"t":"track_usage","on":true})).await;
             let u = next_text(&mut dc_rx, "control", "usage").await;
             assert_eq!(u["reason"], "password");
         }
         assert_eq!(*fake.tracking.lock().unwrap(), permanent);
+        assert_eq!(*fake.sites.lock().unwrap(), permanent);
         session.stop("test").await;
     }
 }

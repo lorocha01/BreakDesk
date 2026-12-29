@@ -20,6 +20,8 @@ mod scm;
 #[cfg(windows)]
 mod session;
 #[cfg(windows)]
+mod sites;
+#[cfg(windows)]
 mod store;
 #[cfg(windows)]
 mod usage;

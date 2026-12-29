@@ -6,16 +6,21 @@ import { getApp, notify, setApp } from '../store/app';
 
 const CHECK_MS = 20_000;
 
+function tell(title: string, body: string): void {
+  notify('info', title, body);
+  platform.notify(title, body);
+}
+
 export async function refreshUsageNotice(): Promise<void> {
-  const tracking = await platform.usage?.tracking().catch(() => null);
-  if (tracking == null) return;
-  const before = getApp().tracking;
-  if (before === tracking) return;
-  setApp({ tracking });
-  if (tracking) {
-    notify('info', t.usage.noticeOn, t.usage.what);
-    platform.notify(t.usage.noticeOn, t.usage.what);
-  } else if (before) notify('info', t.usage.noticeOff);
+  const now = await platform.usage?.tracking().catch(() => null);
+  if (now == null) return;
+  const { tracking: before, trackingSites: sitesBefore } = getApp();
+  if (before === now.usage && sitesBefore === now.sites) return;
+  setApp({ tracking: now.usage, trackingSites: now.sites });
+  if (now.sites && !sitesBefore) tell(t.sites.noticeOn, t.sites.what);
+  else if (now.usage && !before) tell(t.usage.noticeOn, t.usage.what);
+  else if (!now.usage && before) notify('info', t.usage.noticeOff);
+  else if (!now.sites && sitesBefore) notify('info', t.sites.noticeOff);
 }
 
 export function startUsageNotice(): void {

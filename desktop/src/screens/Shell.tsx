@@ -35,6 +35,7 @@ export function Shell() {
   const host = useApp((s) => s.host);
   const monitoring = useApp((s) => s.wall.some((w) => w?.view));
   const tracking = useApp((s) => s.tracking);
+  const notice = useApp((s) => (s.trackingSites ? t.sites.noticeOn : t.usage.noticeOn));
   const serverError = useApp((s) => s.serverError);
   const conn = useApp((s) => s.conn);
   const resolvedDark = document.documentElement.dataset.theme === 'dark';
@@ -66,9 +67,9 @@ export function Shell() {
         </nav>
         <div className="sidebar-foot">
           {tracking && (
-            <button className="sidebar-tracking" onClick={() => setApp({ view: 'monitor', monitorTab: 'usage' })} title={t.usage.noticeOn} data-testid="tracking-notice">
+            <button className="sidebar-tracking" onClick={() => setApp({ view: 'monitor', monitorTab: 'usage' })} title={notice} data-testid="tracking-notice">
               <Clock />
-              <span>{t.usage.noticeOn}</span>
+              <span>{notice}</span>
             </button>
           )}
           <div className="sidebar-device">

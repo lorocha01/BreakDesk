@@ -49,6 +49,7 @@ use crate::protocol::{
     Permissions, QualityPreset, RestartSupport, SessionMode, SignalData, VolumeInfo,
 };
 use crate::settings::Store;
+use crate::usage::Track;
 use files::{FilesMsg, FilesState};
 use stream::{EncodedSample, StreamEvent, StreamShared};
 
@@ -995,7 +996,8 @@ impl Inner {
             ControlIn::Display { size } if perms.input => self.set_display(size).await,
             ControlIn::Restart if perms.input => self.restart().await,
             ControlIn::Usage { until } => self.send_usage(until, None).await,
-            ControlIn::TrackUsage { on } => self.send_usage(None, Some(on)).await,
+            ControlIn::TrackUsage { on } => self.send_usage(None, Some(Track::Usage(on))).await,
+            ControlIn::TrackSites { on } => self.send_usage(None, Some(Track::Sites(on))).await,
             ControlIn::Monitor { index } => {
                 self.stream.monitor.store(index, Ordering::Relaxed);
             }
@@ -1061,7 +1063,7 @@ impl Inner {
     }
 
     /// Answers with the time of use, after starting or stopping the recording if asked to.
-    async fn send_usage(&self, until: Option<String>, track: Option<bool>) {
+    async fn send_usage(&self, until: Option<String>, track: Option<Track>) {
         let refuse = |reason: &str| ControlOut::Usage {
             report: None,
             reason: Some(reason.into()),
@@ -1071,16 +1073,18 @@ impl Inner {
         }
         let c = self.cfg.controls.clone();
         let r = tokio::task::spawn_blocking(move || {
-            if let Some(on) = track {
-                c.track_usage(on)?;
+            if let Some(what) = track {
+                c.track(what)?;
             }
             c.usage(until)
         })
         .await;
         let msg = match r {
             Ok(Ok(report)) => {
-                if let Some(on) = track {
-                    self.audit("usage_tracking", json!({ "on": on }));
+                match track {
+                    Some(Track::Usage(on)) => self.audit("usage_tracking", json!({ "on": on })),
+                    Some(Track::Sites(on)) => self.audit("site_tracking", json!({ "on": on })),
+                    None => {}
                 }
                 if !self.saw_usage.swap(true, Ordering::SeqCst) {
                     self.audit("usage_seen", json!({}));

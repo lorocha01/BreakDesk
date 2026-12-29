@@ -99,6 +99,8 @@ pub enum ServiceMsg {
     Usage(Option<String>),
     /// Starts or stops recording the time of use.
     TrackUsage(bool),
+    /// Starts or stops recording the sites too.
+    TrackSites(bool),
     /// Followed by `len` bytes: a published installer and its signature.
     Update {
         signature: String,
@@ -116,6 +118,9 @@ pub struct ServiceReply {
     /// The time of use of this computer is being recorded.
     #[serde(default)]
     pub tracking: bool,
+    /// And the sites.
+    #[serde(default)]
+    pub sites: bool,
     #[serde(default)]
     pub usage: Option<UsageReport>,
 }

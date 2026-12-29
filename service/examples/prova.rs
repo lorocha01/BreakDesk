@@ -25,7 +25,9 @@ mod windows_only {
     use breakdesk_core::win::{desktop, keys, pipe, service};
     use windows::core::w;
     use windows::Win32::UI::HiDpi::*;
-    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetForegroundWindow, GetWindowTextW,
+    };
 
     fn wait(what: &str, secs: u64, mut ok: impl FnMut() -> bool) -> bool {
         let end = Instant::now() + Duration::from_secs(secs);
@@ -255,6 +257,9 @@ mod windows_only {
         ok &= wait("tempo de uso desligado de fábrica", 1, || {
             !usage().tracking && today().is_empty() && today().on.is_empty()
         });
+        ok &= wait("os sites não ligam sem o tempo de uso", 1, || {
+            service::call(ServiceMsg::TrackSites(true)).is_err() && !usage().sites
+        });
         service::call(ServiceMsg::TrackUsage(true)).unwrap();
         input.send(win("KeyR"));
         wait("Executar aberto", 10, run_dialog);
@@ -273,6 +278,72 @@ mod windows_only {
         let _ = std::process::Command::new("taskkill")
             .args(["/IM", "notepad.exe", "/F"])
             .output();
+
+        // Sites: the main address and nothing else, in real browsers.
+        let front = || {
+            let mut b = [0u16; 256];
+            let n = unsafe { GetWindowTextW(GetForegroundWindow(), &mut b) };
+            String::from_utf16_lossy(&b[..n.max(0) as usize])
+        };
+        let open = |command: &str, secs: u64| {
+            input.send(win("KeyR"));
+            wait("Executar aberto", 10, run_dialog);
+            input.send(InputCmd::Text(command.into()));
+            input.send(InputCmd::Combo(vec!["Enter".into()]));
+            std::thread::sleep(Duration::from_secs(secs));
+            println!("  {command} -> {:?}", front());
+        };
+        open("chrome --no-first-run https://www.example.com/antes", 12);
+        ok &= wait("sites desligados de fábrica", 1, || {
+            let r = usage();
+            r.tracking && !r.sites && r.days.iter().all(|d| d.sites.is_empty())
+        });
+        service::call(ServiceMsg::TrackSites(true)).unwrap();
+        open("chrome https://www.example.com/pagina?busca=segredo", 14);
+        // Typed and left there, without going to it.
+        input.send(InputCmd::Combo(vec!["ControlLeft".into(), "KeyT".into()]));
+        std::thread::sleep(Duration::from_secs(1));
+        input.send(InputCmd::Text("digitado.example.com".into()));
+        std::thread::sleep(Duration::from_secs(7));
+        input.send(InputCmd::Combo(vec!["Tab".into()]));
+        std::thread::sleep(Duration::from_secs(7));
+        open("chrome --incognito https://anonima-chrome.example.org", 13);
+        open("msedge --no-first-run https://example.net/x", 18);
+        open("msedge --inprivate https://anonima-edge.example.org", 13);
+        open("firefox https://example.org/x", 20);
+        open(
+            "firefox -private-window https://anonima-firefox.example.org",
+            15,
+        );
+        let sites = || today().sites;
+        for (browser, site) in [
+            ("Chrome", "example.com"),
+            ("Edge", "example.net"),
+            ("Firefox", "example.org"),
+        ] {
+            ok &= wait(&format!("registra o site no {browser}"), 40, || {
+                sites().iter().any(|s| s.site == site && s.secs >= 5)
+            });
+        }
+        let d = today();
+        println!("  {:?}\n  {:?}", d.sites, d.apps);
+        ok &= wait("janela anônima fica de fora", 1, || {
+            !d.sites.iter().any(|s| s.site.contains("anonima"))
+        });
+        ok &= wait("mas conta no tempo do navegador", 1, || {
+            ["chrome.exe", "msedge.exe", "firefox.exe"].iter().all(|b| {
+                let a = d.apps.iter().find(|a| a.exe == *b);
+                a.is_some_and(|a| a.in_sites > 0 && a.secs >= a.in_sites + 5)
+            })
+        });
+        ok &= wait("o que foi só digitado, também", 1, || {
+            !d.sites.iter().any(|s| s.site.contains("digitado"))
+        });
+        for b in ["chrome.exe", "msedge.exe", "firefox.exe"] {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/IM", b, "/F", "/T"])
+                .output();
+        }
 
         // Ctrl+Alt+Del leads to a protected screen.
         let sas = ["ControlLeft", "AltLeft", "Delete"].map(String::from);
@@ -332,7 +403,7 @@ mod windows_only {
         println!("  {used:?}");
         ok &= wait("desligar o registro mantém os dias guardados", 1, || {
             service::call(ServiceMsg::TrackUsage(false)).unwrap();
-            !usage().tracking && today().active >= used.active
+            !usage().tracking && !usage().sites && today().active >= used.active
         });
 
         let (_, record) = Comeback::issue("111222333");
