@@ -29,6 +29,7 @@ const REST = { offline: 0.09, connecting: 0.09, online: 0.42 } as const;
 export function LinkStage({
   conn,
   digits = 0,
+  progress,
   calling = false,
   beat,
   from,
@@ -38,6 +39,8 @@ export function LinkStage({
   conn: 'offline' | 'connecting' | 'online';
   /** Quantos dos 9 dígitos do ID já foram digitados. */
   digits?: number;
+  /** Fixa quanto da linha está percorrido (0 a 1), no lugar do estado da conexão. */
+  progress?: number;
   /** Pedido de conexão em andamento. */
   calling?: boolean;
   /** Muda a cada resposta do servidor: um pulso percorre a parte já ligada. */
@@ -59,7 +62,7 @@ export function LinkStage({
 
   const g = useMemo(() => (w ? geometry(w, height, !!from) : null), [w, height, !!from]);
   const online = conn === 'online';
-  const lit = calling ? 1 : online ? REST.online + (1 - REST.online) * (Math.min(digits, 9) / 9) : REST[conn];
+  const lit = progress ?? (calling ? 1 : online ? REST.online + (1 - REST.online) * (Math.min(digits, 9) / 9) : REST[conn]);
   const state = calling ? 'calling' : conn;
 
   return (

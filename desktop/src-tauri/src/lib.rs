@@ -103,6 +103,9 @@ impl HostEvents for TauriEvents {
             "host://auth",
             json!({"sessionId": session_id, "ok": ok, "viewerId": viewer_id, "method": method}),
         );
+        if ok {
+            show_indicator(&self.app);
+        }
         if ok && method == Some("temporary") {
             let state = self.app.state::<AppState>();
             state.temp_used.lock().insert(session_id.to_string());
@@ -132,7 +135,7 @@ impl HostEvents for TauriEvents {
                 s.is_empty()
             };
             if empty {
-                update_indicator(&app, false);
+                sessions_changed(&app, false);
             }
         });
     }
@@ -164,24 +167,36 @@ fn apply_access(state: &AppState, s: &Settings) {
     );
 }
 
-fn update_indicator(app: &AppHandle, active: bool) {
-    if let Some(w) = app.get_webview_window("indicator") {
-        if active {
-            if let (Ok(Some(m)), Ok(size)) = (w.primary_monitor(), w.outer_size()) {
-                let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
-                let y = m.position().y + (12.0 * m.scale_factor()) as i32;
-                let _ = w.set_position(PhysicalPosition::new(x, y));
-            }
-            let _ = w.show();
-            let _ = w.set_always_on_top(true);
-        } else {
-            let _ = w.hide();
-        }
+/// Session bar: shown from the moment the access is granted until the end, even if the main
+/// window's interface is not responding. A request still waiting for an answer has its own window.
+fn show_indicator(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("indicator") else {
+        return;
+    };
+    // From the configuration: a window that was never shown may not know its own size yet.
+    let mut windows = app.config().app.windows.iter();
+    let width = windows.find(|c| c.label == "indicator").map(|c| c.width);
+    if let (Ok(Some(m)), Some(width)) = (w.primary_monitor(), width) {
+        let free = m.size().width as i32 - (width * m.scale_factor()) as i32;
+        // At the very top: the window's own margin is only the glow around the bar.
+        let _ = w.set_position(PhysicalPosition::new(
+            m.position().x + free / 2,
+            m.position().y,
+        ));
     }
+    let _ = w.show();
+    let _ = w.set_always_on_top(true);
+}
+
+/// Tray and session bar: `active` while there is any session, authorized or not.
+fn sessions_changed(app: &AppHandle, active: bool) {
     if let Some(item) = app.state::<AppState>().end_item.lock().as_ref() {
         let _ = item.set_enabled(active);
     }
     if !active {
+        if let Some(w) = app.get_webview_window("indicator") {
+            let _ = w.hide();
+        }
         if let Some(tray) = app.tray_by_id(TRAY_ID) {
             let _ = tray.set_tooltip(Some("BreakDesk"));
         }
@@ -213,7 +228,7 @@ async fn stop_all_sessions(app: &AppHandle, reason: &str) {
             json!({"sessionId": s.session_id(), "reason": reason}),
         );
     }
-    update_indicator(app, false);
+    sessions_changed(app, false);
 }
 
 // ---------------------------------------------------------------- identity & info
@@ -580,7 +595,10 @@ async fn host_start(
     }
     let session = HostSession::start(cfg, Arc::new(TauriEvents { app: app.clone() }));
     state.sessions.lock().await.insert(session_id, session);
-    update_indicator(&app, true);
+    sessions_changed(&app, true);
+    if mode == SessionMode::Attended {
+        show_indicator(&app);
+    }
     Ok(())
 }
 
@@ -664,7 +682,7 @@ async fn host_stop(
     }
     session_finished(&app, &session_id, false);
     if empty {
-        update_indicator(&app, false);
+        sessions_changed(&app, false);
     }
     Ok(())
 }

@@ -10,6 +10,7 @@ import './styles/session.css';
 import './styles/deck.css';
 import { App } from './App';
 import { Indicator } from './screens/Indicator';
+import { RequestWindow } from './screens/Request';
 import { isTauri } from './platform';
 import { applyTheme } from './theme';
 import { platform } from './platform';
@@ -18,25 +19,20 @@ import { platform } from './platform';
 window.addEventListener('error', (e) => platform.log?.('error', `js: ${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => platform.log?.('error', `promise: ${String(e.reason)}`));
 
-function isIndicatorWindow(): boolean {
-  if (location.hash.startsWith('#/indicator')) return true;
-  if (!isTauri) return false;
-  try {
-    const meta = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } })
-      .__TAURI_INTERNALS__?.metadata;
-    return meta?.currentWindow?.label === 'indicator';
-  } catch {
-    return false;
-  }
+/** Janelas auxiliares carregam a mesma página; o rótulo (ou o hash) diz qual é cada uma. */
+function windowLabel(): string {
+  const hash = /^#\/(indicator|request)/.exec(location.hash)?.[1];
+  if (hash || !isTauri) return hash ?? 'main';
+  const meta = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata;
+  return meta?.currentWindow?.label ?? 'main';
 }
 
 async function start() {
   applyTheme('system');
   const root = createRoot(document.getElementById('root')!);
-  if (isIndicatorWindow()) {
-    root.render(<Indicator />);
-    return;
-  }
+  const label = windowLabel();
+  if (label === 'indicator') return root.render(<Indicator />);
+  if (label === 'request') return root.render(<RequestWindow />);
   root.render(
     <StrictMode>
       <App />

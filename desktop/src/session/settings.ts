@@ -10,6 +10,7 @@ export async function persistSettings(patch: Partial<Settings>): Promise<Setting
     await platform.saveSettings(next);
   } catch (e) {
     console.warn('[settings] save failed', e);
+    platform.log?.('error', `configurações não salvas: ${String(e)}`);
   }
   return next;
 }

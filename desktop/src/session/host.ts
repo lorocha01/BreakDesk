@@ -1,7 +1,7 @@
 // Host-side orchestration (desktop only). The media/input engine lives in Rust;
 // this module relays signaling between the server and the Rust engine (PROTOCOL.md §5).
 import { emit, listen } from '@tauri-apps/api/event';
-import { getCurrentWindow, primaryMonitor } from '@tauri-apps/api/window';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   sdpSigningMessage,
   type ClientMessage,
@@ -20,10 +20,12 @@ import {
   patchHost,
   setApp,
   upsertTransfer,
+  useApp,
   type HostRunState,
   type IncomingRequest,
 } from '../store/app';
 import { trustStatus, pinPeer } from './trust';
+import type { RequestState } from '../screens/Request';
 
 export interface IndicatorState {
   active: boolean;
@@ -74,6 +76,7 @@ export class HostController {
     });
     await on('host://state', (p: { sessionId: string; state: HostRunState; detail?: string }) => {
       if (getApp().host?.sessionId !== p.sessionId) return;
+      if (p.state === 'streaming') this.authorized();
       patchHost({ state: p.state });
       if (p.state === 'closed') {
         this.send({ type: 'end', sessionId: p.sessionId, reason: p.detail || 'ended' });
@@ -130,6 +133,7 @@ export class HostController {
       if (p.ok) {
         // Autorizado (senha ou clique): o pedido de aprovação na tela deixa de valer.
         setApp((st) => ({ incoming: st.incoming.filter((r) => r.sessionId !== p.sessionId) }));
+        if (getApp().host?.sessionId === p.sessionId) this.authorized();
         const peer = getApp().host?.peer;
         const who = peer?.name || p.viewerId;
         if (p.method === 'click') notify('info', t.notif.connected, t.hosting.beingAccessed(who));
@@ -147,6 +151,14 @@ export class HostController {
       this.send({ type: 'end', sessionId: p.sessionId, reason: p.reason });
       this.finish(p.sessionId, p.reason, true);
     });
+
+    // Janela do pedido de acesso (ela carrega junto com o app, escondida)
+    this.unlisten.push(useApp.subscribe((s, prev) => s.incoming !== prev.incoming && this.pushRequest()));
+    this.unlisten.push(await listen('request://hello', () => this.pushRequest()));
+    this.unlisten.push(
+      await listen<{ sessionId: string; permissions: Permissions }>('request://accept', (e) => this.accept(e.payload.sessionId, e.payload.permissions)),
+    );
+    this.unlisten.push(await listen<{ sessionId: string }>('request://reject', (e) => this.reject(e.payload.sessionId)));
 
     // Indicator window → main window
     this.unlisten.push(await listen('indicator://hello', () => this.pushIndicator()));
@@ -222,7 +234,7 @@ export class HostController {
     chime();
     notify('info', t.notif.incoming, `${viewer.name || 'ID'} · ${viewer.deviceId}`, { toast: false });
     this.platform.notify(t.notif.incoming, `${viewer.name || ''} (${viewer.deviceId})`);
-    void this.showMain();
+    void this.openRequest();
   }
 
   accept(sessionId: string, permissions: Permissions): void {
@@ -277,7 +289,8 @@ export class HostController {
       this.send({ type: 'end', sessionId: p.sessionId, reason: 'key_mismatch' });
       return;
     }
-    await pinPeer(p.peer);
+    // Com senha, só vira conhecido depois de liberado (authorized): pedir acesso não basta.
+    if (p.mode !== 'password') await pinPeer(p.peer);
     setApp({
       host: {
         sessionId: p.sessionId,
@@ -285,6 +298,7 @@ export class HostController {
         mode: p.mode,
         permissions: p.permissions,
         state: 'connecting',
+        authorized: p.mode !== 'password',
         startedAt: Date.now(),
         chat: [],
         unread: 0,
@@ -308,7 +322,7 @@ export class HostController {
       this.finish(p.sessionId, 'connection_failed', false);
       return;
     }
-    void this.openIndicator();
+    if (p.mode !== 'password') void this.openIndicator();
     if (p.mode === 'password' && getApp().settings.access.approvalMode === 'both') {
       // Enquanto quem acessa não prova a senha, o dono pode aprovar (ou recusar) na tela.
       this.promptApproval({
@@ -404,6 +418,39 @@ export class HostController {
     setTimeout(() => this.stopping.delete(sessionId), 5000);
   }
 
+  // ---- janela do pedido de acesso ------------------------------------------
+
+  private pushRequest(): void {
+    const { incoming, settings } = getApp();
+    const state: RequestState = { req: incoming[0] ?? null, defaults: settings.defaultPermissions, waiting: Math.max(0, incoming.length - 1) };
+    void emit('request://state', state).catch(() => {});
+  }
+
+  /** Acesso liberado: só agora existe uma sessão ativa, e a barra dela fica à vista até o fim. */
+  private authorized(): void {
+    const h = getApp().host;
+    if (!h || h.authorized) return;
+    void pinPeer(h.peer);
+    patchHost({ authorized: true, startedAt: Date.now() });
+    void this.openIndicator();
+  }
+
+  /** Mostra só o cartão do pedido, por cima das outras janelas. O aplicativo continua como estava. */
+  private async openRequest(): Promise<void> {
+    try {
+      const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+      const w = await WebviewWindow.getByLabel('request');
+      if (!w) throw new Error('janela inexistente');
+      this.pushRequest();
+      await w.show();
+      setApp({ incomingInApp: false });
+    } catch (e) {
+      this.platform.log?.('warn', `janela do pedido: ${String(e)}`);
+      setApp({ incomingInApp: true });
+      await this.showMain();
+    }
+  }
+
   // ---- always-on-top session indicator --------------------------------------
 
   indicatorState(): IndicatorState {
@@ -422,44 +469,9 @@ export class HostController {
     try {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
       const existing = await WebviewWindow.getByLabel('indicator');
-      if (existing) {
-        await existing.show();
-        this.pushIndicator();
-        return;
-      }
-      // Inclui 14 px de cada lado para o brilho do LED (a janela é transparente).
-      const width = 500;
-      let x: number | undefined;
-      let y: number | undefined;
-      try {
-        const m = await primaryMonitor();
-        if (m) {
-          const sf = m.scaleFactor || 1;
-          x = Math.round(m.position.x / sf + m.size.width / sf / 2 - width / 2);
-          y = Math.round(m.position.y / sf + 2);
-        }
-      } catch {
-        /* default position */
-      }
-      const w = new WebviewWindow('indicator', {
-        url: 'index.html#/indicator',
-        title: 'BreakDesk — sessão ativa',
-        width,
-        height: 84,
-        x,
-        y,
-        center: x == null,
-        resizable: false,
-        decorations: false,
-        alwaysOnTop: true,
-        skipTaskbar: true,
-        focus: false,
-        shadow: false,
-        transparent: true,
-        backgroundColor: [0, 0, 0, 0],
-      });
-      w.once('tauri://error', (e) => console.warn('[indicator] create failed', e));
-      w.once('tauri://created', () => setTimeout(() => this.pushIndicator(), 300));
+      // Criada na inicialização (src-tauri/tauri.conf.json); o tamanho e a transparência estão lá.
+      await existing?.show();
+      this.pushIndicator();
     } catch (e) {
       console.warn('[indicator] unavailable', e);
     }

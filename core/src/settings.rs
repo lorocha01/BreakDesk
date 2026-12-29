@@ -70,6 +70,16 @@ impl Default for AccessSettings {
     }
 }
 
+/// Public key of a device that was granted access, or accessed, before (PROTOCOL.md §4).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TrustedKey {
+    pub public_key: String,
+    pub fingerprint: String,
+    pub name: String,
+    pub first_seen: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -87,7 +97,7 @@ pub struct Settings {
     /// Always connect through the relay (TURN): hides this computer's IP from the other side.
     pub force_relay: bool,
     /// deviceId → base64 public key pinned on first use (TOFU).
-    pub trusted_keys: BTreeMap<String, String>,
+    pub trusted_keys: BTreeMap<String, TrustedKey>,
     /// Unknown keys written by newer UIs are preserved.
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -320,6 +330,20 @@ mod tests {
         assert_eq!(v["access"]["tempLength"], 8);
         assert_eq!(v["access"]["tempRotate"], true);
         assert_eq!(v["quality"], "auto");
+    }
+
+    /// Exactly what the interface sends: a mismatch here makes every save fail.
+    #[test]
+    fn trusted_keys_from_the_interface_are_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = Store::new(dir.path()).unwrap();
+        let key = serde_json::json!({"publicKey": "pk", "fingerprint": "AA:BB", "name": "PC", "firstSeen": "2026-12-29T00:00:00Z"});
+        let mut v = serde_json::to_value(st.load_settings()).unwrap();
+        v["trustedKeys"] = serde_json::json!({ "741166303": key });
+        st.save_settings(&serde_json::from_value(v).unwrap())
+            .unwrap();
+        let saved = serde_json::to_value(st.load_settings()).unwrap();
+        assert_eq!(saved["trustedKeys"]["741166303"], key);
     }
 
     #[test]

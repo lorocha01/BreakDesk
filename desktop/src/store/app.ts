@@ -148,6 +148,8 @@ export interface HostState {
   mode: Mode;
   permissions: Permissions;
   state: HostRunState;
+  /** O acesso já foi liberado (senha ou aceite). Antes disso, ninguém vê a tela. */
+  authorized: boolean;
   startedAt: number;
   chat: ChatMsg[];
   unread: number;
@@ -195,6 +197,8 @@ export interface AppState {
   viewer: ViewerState | null;
   host: HostState | null;
   incoming: IncomingRequest[];
+  /** A janela própria do pedido não abriu: mostra dentro do aplicativo. */
+  incomingInApp: boolean;
   securityAlert: SecurityAlert | null;
   update: UpdateState | null;
   pendingPassword: string | null;
@@ -229,6 +233,7 @@ export const useApp = create<AppState>(() => ({
   viewer: null,
   host: null,
   incoming: [],
+  incomingInApp: false,
   securityAlert: null,
   update: null,
   pendingPassword: null,

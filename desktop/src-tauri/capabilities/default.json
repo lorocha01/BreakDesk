@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the BreakDesk main window and the session indicator.",
-  "windows": ["main", "indicator"],
+  "description": "Permissions for the BreakDesk main window, the session indicator and the access request.",
+  "windows": ["main", "indicator", "request"],
   "permissions": [
     "core:default",
     "core:window:allow-set-fullscreen",
