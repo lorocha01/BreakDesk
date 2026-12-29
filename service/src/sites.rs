@@ -12,6 +12,7 @@ use breakdesk_core::win::desktop;
 use windows::core::Interface;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
 
@@ -90,6 +91,8 @@ struct Reader {
     uia: IUIAutomation,
     fetch: IUIAutomationCacheRequest,
     all: IUIAutomationCondition,
+    /// What holds everything in a window of Chrome or Edge.
+    view: IUIAutomationCondition,
     bar: Option<(isize, IUIAutomationElement)>,
     page: Page,
     /// Told once in the log: the browser may have changed.
@@ -115,6 +118,10 @@ impl Reader {
             }
             Ok(Self {
                 all: uia.ControlViewCondition()?,
+                view: uia.CreatePropertyCondition(
+                    UIA_ClassNamePropertyId,
+                    &VARIANT::from("BrowserRootView"),
+                )?,
                 uia,
                 fetch,
                 bar: None,
@@ -161,10 +168,20 @@ impl Reader {
     fn look(&mut self, window: HWND, browser: Browser, title: &str) -> Result<Seen> {
         let id = window.0 as isize;
         let root = unsafe { self.uia.ElementFromHandle(window)? };
-        // Each browser says it in one of the two.
-        let name = unsafe { root.CurrentName()? }.to_string();
-        if !browser.is_ordinary(&name) || !browser.is_ordinary(title) {
+        if !browser.is_ordinary(title) {
             return Ok(Seen::Private);
+        }
+        if browser != Browser::Firefox {
+            // Chrome does not say it in the title, only to screen readers.
+            let name = unsafe {
+                let Ok(view) = root.FindFirst(TreeScope_Children, &self.view) else {
+                    return Ok(Seen::NoBar);
+                };
+                view.CurrentName()?.to_string()
+            };
+            if !browser.is_ordinary(&name) {
+                return Ok(Seen::Private);
+            }
         }
         if let Some((_, bar)) = self.bar.as_ref().filter(|(w, _)| *w == id) {
             if let Ok(seen) = read(bar) {
@@ -205,7 +222,8 @@ impl Reader {
                 let e = unsafe { children.GetElement(i)? };
                 let kind = unsafe { e.CachedControlType()? };
                 let class = unsafe { e.CachedClassName()? }.to_string();
-                if kind == UIA_EditControlTypeId {
+                // In Firefox it is a combo box.
+                if kind == UIA_EditControlTypeId || kind == UIA_ComboBoxControlTypeId {
                     let own = unsafe { e.CachedAutomationId()? }.to_string();
                     let found = match browser {
                         Browser::Firefox => own == "urlbar-input",
@@ -215,6 +233,7 @@ impl Reader {
                         return Ok(Some(e));
                     }
                 } else if kind != UIA_DocumentControlTypeId
+                    && kind != UIA_MenuControlTypeId
                     && class != "Chrome_RenderWidgetHostHWND"
                 {
                     queue.push_back(e);

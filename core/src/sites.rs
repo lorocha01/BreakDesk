@@ -28,17 +28,20 @@ impl Browser {
     pub fn is_ordinary(self, window: &str) -> bool {
         let name = window.to_lowercase().replace('\u{200b}', "");
         let after = |own: &str| name.rfind(own).map(|i| name[i + own.len()..].trim());
-        match self {
-            // "Page - Google Chrome (Incognito)"; a profile comes as " - Name".
-            Self::Chrome => after("google chrome").is_some_and(|rest| {
+        // "Page - Google Chrome (Incognito)"; a profile comes as " - Name".
+        let unmarked = |own: &str| {
+            after(own).is_some_and(|rest| {
                 let channel = ["beta", "dev", "canary"]
                     .iter()
                     .find_map(|c| rest.strip_prefix(c))
                     .unwrap_or(rest);
                 !channel.trim_start().starts_with('(')
-            }),
-            // "Page - [InPrivate] - Microsoft Edge", in every language.
-            Self::Edge => name.contains("edge") && !name.contains("inprivate"),
+            })
+        };
+        match self {
+            Self::Chrome => unmarked("google chrome"),
+            // "Page - [InPrivate] - Microsoft Edge" too, in every language.
+            Self::Edge => unmarked("microsoft edge") && !name.contains("inprivate"),
             // "Page — Mozilla Firefox Private Browsing"
             Self::Firefox => after("mozilla firefox") == Some(""),
         }
@@ -168,6 +171,10 @@ mod tests {
         use Browser::*;
         for (b, name, ordinary) in [
             (Chrome, "Vídeos - Google Chrome", true),
+            (Chrome, "Vídeos - Google Chrome (Modo anônimo)", false),
+            (Edge, "Vídeos - Microsoft Edge", true),
+            (Edge, "Vídeos — Microsoft Edge (InPrivate)", false),
+            (Edge, "Vídeos - Microsoft Edge (外)", false),
             (Chrome, "Vídeos - Google Chrome - Ana (Trabalho)", true),
             (Chrome, "Vídeos - Google Chrome (Anônima)", false),
             (Chrome, "Videos - Google Chrome Beta (Incognito)", false),

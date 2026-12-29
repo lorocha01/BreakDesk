@@ -310,6 +310,16 @@ mod windows_only {
         open("chrome --incognito https://anonima-chrome.example.org", 13);
         open("msedge --no-first-run https://example.net/x", 18);
         open("msedge --inprivate https://anonima-edge.example.org", 13);
+        // The welcome screen of a new Firefox covers the address bar.
+        for v in ["/v SkipTermsOfUse", r"\UserMessaging /v SkipOnboarding"] {
+            let command = format!(
+                r"add HKLM\SOFTWARE\Policies\Mozilla\Firefox{}{v} /t REG_DWORD /d 1 /f",
+                if v.starts_with('/') { " " } else { "" }
+            );
+            let _ = std::process::Command::new("reg")
+                .args(command.split(' '))
+                .status();
+        }
         open("firefox https://example.org/x", 20);
         open(
             "firefox -private-window https://anonima-firefox.example.org",
