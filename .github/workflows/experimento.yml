@@ -7,45 +7,20 @@ on:
 permissions:
   contents: read
 jobs:
-  atualiza:
+  hipotese:
     runs-on: windows-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        tipo: ["BreakDesk-Setup-0.8.0.exe", "BreakDesk-Setup-SERVIDOR-0.8.0.exe"]
+    timeout-minutes: 10
     steps:
       - shell: pwsh
         run: |
-          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 break-desk.duckdns.org"
-          curl.exe -sSL -o antiga.exe "https://github.com/lorocha01/BreakDesk/releases/download/v0.8.0/${{ matrix.tipo }}"
-          Start-Process .\antiga.exe -ArgumentList '/S' -Wait
-          Get-Service BreakDesk
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-          $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
-          Start-Process "$env:ProgramFiles\BreakDesk\BreakDesk.exe"
-          function Textos {
-            $w = $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'BreakDesk' } | Select-Object -First 1
-            if (-not $w) { return @() }
-            $w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+          curl.exe -sSL -o nova.exe "https://github.com/lorocha01/BreakDesk/releases/download/v0.9.1/BreakDesk-Setup-0.9.1.exe"
+          $ver = { (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BreakDesk' -ErrorAction SilentlyContinue).DisplayVersion }
+          # O mesmo arquivo, com os mesmos argumentos, como SYSTEM: so muda a pasta.
+          foreach ($d in "$env:SystemRoot\System32\config\systemprofile\AppData\Local\Teste", "$env:ProgramFiles\Teste") {
+            New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item nova.exe "$d\nova.exe"
+            Set-Content "$d\r.cmd" "`"$d\nova.exe`" /S /UPDATE`r`necho rc=%errorlevel% > `"$d\rc.txt`""
+            schtasks /Create /F /TN T /SC ONCE /ST 00:00 /RU SYSTEM /TR "cmd /c `"$d\r.cmd`"" | Out-Null
+            $t = Get-Date; schtasks /Run /TN T | Out-Null
+            for ($i = 0; $i -lt 90 -and -not (Test-Path "$d\rc.txt"); $i++) { Start-Sleep 1 }
+            "PASTA $d => $(Get-Content "$d\rc.txt") em $([int]((Get-Date) - $t).TotalSeconds)s, instalada: [$(& $ver)]"
           }
-          $botao = $null
-          for ($i = 0; $i -lt 60 -and -not $botao; $i++) { Start-Sleep 2; $todos = Textos; $botao = $todos | Where-Object { $_.Current.Name -eq 'Atualizar agora' } | Select-Object -First 1 }
-          if (-not $botao) { 'SEM BOTAO'; $todos | ForEach-Object { $_.Current.Name } | Select-Object -First 80; exit 1 }
-          $botao.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "clicou $(Get-Date -Format HH:mm:ss)"
-          $log = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk\servico.log"
-          for ($i = 0; $i -lt 30; $i++) {
-            $p = (Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*BreakDesk*' -or $_.ExecutablePath -like '*atualizacao*' -or $_.ExecutablePath -like '*Servidor*' } | ForEach-Object { "$($_.Name):$($_.ProcessId)/pai$($_.ParentProcessId)/s$($_.SessionId)" }) -join ' '
-            $u = (Textos | ForEach-Object { try { $_.Current.Name } catch {} } | Where-Object { $_ -match 'Atualiz|instal' } | Select-Object -Unique) -join ' | '
-            "$(Get-Date -Format HH:mm:ss) $p [$u]"; Start-Sleep 2
-          }
-          (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BreakDesk').DisplayVersion
-          Get-Service BreakDesk
-      - if: always()
-        shell: pwsh
-        run: |
-          $d = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk"
-          Get-ChildItem $d -Recurse | ForEach-Object { "$($_.FullName) $($_.Length)" }
-          '--- servico'; Get-Content "$d\servico.log" -Tail 60
-          '--- app'; Get-Content "$env:APPDATA\br.com.breakdesk.app\breakdesk.log" -Tail 60
-          '--- eventos'; Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue | Where-Object Message -match 'BreakDesk' | ForEach-Object { "$($_.TimeCreated) $($_.Message)" }
