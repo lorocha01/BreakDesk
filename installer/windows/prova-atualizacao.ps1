@@ -1,6 +1,7 @@
 # Depois de publicar: instala uma versão antiga num Windows de verdade e espera ela chegar à nova pelo
-# próprio aplicativo, como nos PCs dos usuários (clicando em "Atualizar agora" se ele pedir).
-param([string]$De, [string]$Para)
+# próprio aplicativo, como nos PCs dos usuários. Com -Sozinho, sem nenhum clique; sem ele, clica em
+# "Atualizar agora" se o aplicativo pedir.
+param([string]$De, [string]$Para, [switch]$Sozinho)
 $ErrorActionPreference = 'Stop'
 # Esta máquina não pode falar com o servidor de produção.
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 break-desk.duckdns.org"
@@ -18,8 +19,11 @@ Write-Host "instalada: $(Instalada)"
 if ((Instalada) -ne $De) { throw "a versão $De não instalou" }
 Start-Process "$env:ProgramFiles\BreakDesk\BreakDesk.exe"
 $limite = (Get-Date).AddMinutes(5); $clicou = $false
+# Sozinho, ele só instala sem ninguém usando a janela.
+if ($Sozinho) { $limite = $limite.AddMinutes(3) }
 while ((Get-Date) -lt $limite -and (Instalada) -ne $Para) {
   Start-Sleep 2
+  if ($Sozinho) { continue }
   $botao = Tela | Where-Object { try { $_.Current.Name -eq 'Atualizar agora' } catch { $false } } | Select-Object -First 1
   if ($botao -and -not $clicou) {
     try { $botao.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $clicou = $true; Write-Host "clicou $(Get-Date -Format HH:mm:ss)" } catch { Write-Host "$_" }

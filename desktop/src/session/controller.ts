@@ -8,12 +8,13 @@ import type { DiscoveredServer } from '../platform/types';
 import { platform } from '../platform';
 import { t } from '../i18n';
 import { digitsOnly, uid } from '../lib/format';
-import { emptyStats, getApp, notify, patchViewer, rememberRecent, setApp } from '../store/app';
+import { emptyStats, getApp, notify, patchViewer, rememberRecent, setApp, type ViewerState } from '../store/app';
 import { HostController } from './host';
 import { persistSettings } from './settings';
 import { pinPeer, trustStatus } from './trust';
 import { Comeback } from './comeback';
-import { ViewerSession } from './viewer';
+import { ViewerSession, type ViewerDeps } from './viewer';
+import { Wall } from './wall';
 import { applyTheme } from '../theme';
 
 class Controller {
@@ -21,6 +22,7 @@ class Controller {
   readonly sig: Signaling;
   readonly host: HostController;
   readonly comeback = new Comeback(this);
+  readonly wall = new Wall(this);
   viewer: ViewerSession | null = null;
   private registerTimer: ReturnType<typeof setTimeout> | null = null;
   private registerBackoff = 2000;
@@ -307,7 +309,7 @@ class Controller {
   connect(targetRaw: string, password?: string): void {
     const targetId = digitsOnly(targetRaw);
     const s = getApp();
-    if (s.viewer || s.outgoing) return;
+    if (s.viewer || s.outgoing || this.wall.focus(targetId)) return;
     if (s.conn !== 'online') {
       notify('error', t.errors.notConnected);
       return;
@@ -332,6 +334,8 @@ class Controller {
   endViewer(reason = 'user'): void {
     const v = getApp().viewer;
     if (!v) return;
+    const { enlarged } = getApp();
+    if (enlarged != null) return this.wall.disconnect(enlarged, reason);
     if (reason === 'user') this.comeback.forget();
     this.viewer?.reportMetrics(); // última amostra antes do fim (o servidor processa em ordem)
     this.send({ type: 'end', sessionId: v.sessionId, reason });
@@ -351,22 +355,21 @@ class Controller {
     void platform.setFullscreen(false).catch(() => {});
   }
 
-  private startViewer(p: SessionStartedPayload) {
+  /** Confere a chave do outro computador e monta o estado da sessão. null: chave trocada, recusada. */
+  admit(p: SessionStartedPayload): ViewerState | null {
     const trust = trustStatus(p.peer);
     if (trust === 'mismatch') {
       this.send({ type: 'end', sessionId: p.sessionId, reason: 'key_mismatch' });
       setApp({
-        outgoing: null,
         securityAlert: { deviceId: p.peer.deviceId, expected: getApp().settings.trustedKeys[p.peer.deviceId]?.fingerprint ?? '', got: p.peer.fingerprint },
       });
       notify('error', t.notif.keyChanged, t.errors.keyMismatch);
-      return;
+      return null;
     }
     void pinPeer(p.peer);
     const settings = getApp().settings;
-    setApp({
-      outgoing: null,
-      viewer: {
+    rememberRecent({ deviceId: p.peer.deviceId, name: p.peer.name, os: p.peer.os });
+    return {
         sessionId: p.sessionId,
         peer: p.peer,
         mode: p.mode,
@@ -392,31 +395,47 @@ class Controller {
         zoom: 'fit',
         loginScreen: false,
         remoteKeys: true,
-      },
-    });
-    rememberRecent({ deviceId: p.peer.deviceId, name: p.peer.name, os: p.peer.os });
-    notify('success', t.notif.connected, `${p.peer.name || ''} · ${p.peer.deviceId}`.trim(), { toast: false });
-    const sessionId = p.sessionId;
+    };
+  }
+
+  /** Abre a conexão de vídeo e controle de uma sessão aceita. */
+  open(p: SessionStartedPayload, deps: Pick<ViewerDeps, 'view' | 'password' | 'onAuth' | 'onComeback' | 'onFatal'>): ViewerSession {
+    const { sessionId, peer } = p;
     const vs = new ViewerSession(p, {
+      ...deps,
       platform,
       sendSignal: (data) => this.send({ type: 'signal', sessionId, data }),
+      onChat: (text) => platform.notify(t.notif.chatFrom(peer.name || peer.deviceId), text),
+      forceRelay: getApp().settings.forceRelay,
+      sendMetrics: (metrics) => this.send({ type: 'metrics', sessionId, metrics }),
+    });
+    vs.start();
+    return vs;
+  }
+
+  private startViewer(p: SessionStartedPayload) {
+    const viewer = this.admit(p);
+    setApp({ outgoing: null, ...(viewer && { viewer }) });
+    if (!viewer) return;
+    notify('success', t.notif.connected, `${p.peer.name || ''} · ${p.peer.deviceId}`.trim(), { toast: false });
+    const sessionId = p.sessionId;
+    const vs = this.open(p, {
+      view: { get: () => getApp().viewer, patch: patchViewer },
+      password: () => getApp().pendingPassword,
       onFatal: (reason, message) => {
         if (this.viewer !== vs) return;
         this.send({ type: 'end', sessionId, reason });
         this.finishViewer(reason, message);
       },
-      onChat: (text) => platform.notify(t.notif.chatFrom(p.peer.name || p.peer.deviceId), text),
       onComeback: (ticket, after) => this.comeback.onTicket(ticket, after),
-      forceRelay: getApp().settings.forceRelay,
-      sendMetrics: (metrics) => this.send({ type: 'metrics', sessionId, metrics }),
     });
     this.viewer = vs;
-    vs.start();
   }
 
   // ---- dispatch --------------------------------------------------------------
 
   private onMessage(m: ServerMessage) {
+    if (this.wall.onMessage(m)) return;
     switch (m.type) {
       case 'welcome':
         if (m.deviceId) setApp({ deviceId: m.deviceId });
@@ -424,6 +443,7 @@ class Controller {
       case 'active_sessions':
         for (const s of m.sessions) {
           if (s.role === 'viewer') {
+            if (this.wall.resume({ ...s, resumed: true })) continue;
             if (this.viewer && this.viewer.sessionId === s.sessionId) this.viewer.resume();
             else if (!this.viewer) this.startViewer({ ...s, resumed: true });
             else this.send({ type: 'end', sessionId: s.sessionId, reason: 'busy' });

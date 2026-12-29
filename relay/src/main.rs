@@ -43,8 +43,9 @@ async fn main() -> anyhow::Result<()> {
             .context("BREAKDESK_RELAY_PUBLIC_IP inválido (IPv4)")?,
         realm: var("BREAKDESK_RELAY_REALM")?,
         secret: var("TURN_SECRET")?,
-        max_allocations: 200,
-        max_per_device: 12,
+        max_allocations: 400,
+        // Cada conexão abre uma alocação por placa de rede; o monitoramento usa quatro conexões.
+        max_per_device: 48,
     })
     .await
     .with_context(|| format!("não foi possível abrir a porta UDP {listen}"))?;

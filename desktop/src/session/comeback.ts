@@ -14,7 +14,7 @@ const ANSWER_MS = 30_000;
 const GIVE_UP_MS = 20 * 60_000;
 
 /** Fins de sessão que não são escolha de ninguém. */
-const LOST = ['handover', 'restarting', 'peer_lost', 'connection_failed', 'ended', 'peer_ended', 'replaced'];
+export const LOST = ['handover', 'restarting', 'peer_lost', 'connection_failed', 'ended', 'peer_ended', 'replaced'];
 
 export class Comeback {
   private ticket: { targetId: string; value: string } | null = null;

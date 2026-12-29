@@ -18,7 +18,7 @@ const INSTALL_MS = 180_000;
 let info: UpdateInfo | null = null;
 let busy = false;
 
-const inSession = () => !!getApp().host || !!getApp().viewer;
+const inSession = () => !!getApp().host || !!getApp().viewer || getApp().wall.some((s) => s?.sessionId);
 
 let touchedAt = 0;
 

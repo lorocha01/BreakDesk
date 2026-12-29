@@ -82,6 +82,17 @@ describe('fluxo completo de sessão', () => {
     expect(events).toEqual(expect.arrayContaining(['connect_request', 'session_accepted', 'session_ended']));
   });
 
+  it('quem fica sabe se o outro lado encerrou ou se o aplicativo de lá fechou', async () => {
+    for (const [reason, told] of [['user', 'peer_ended'], ['ended', 'peer_lost']]) {
+      const { host, vws, hws } = await pair();
+      const { sessionId } = await request(vws, hws, host.deviceId);
+      hws.send({ type: 'accept', sessionId, permissions: PERMS });
+      await vws.next('session_started');
+      hws.send({ type: 'end', sessionId, reason });
+      expect((await vws.next('session_ended')).reason).toBe(told);
+    }
+  });
+
   it('sinal antes do aceite é proibido e terceiros não acessam a sessão', async () => {
     const { host, vws, hws } = await pair();
     const { sessionId } = await request(vws, hws, host.deviceId);

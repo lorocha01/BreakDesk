@@ -25,7 +25,7 @@ async function fakeHost(page, server, opts) {
         if (!r.ok) throw new Error(`${p} ${r.status} ${await r.text()}`);
         return r.json();
       };
-      const reg = await post('/devices/register', { publicKey: pub, name: 'Fake Host', os: 'Windows 11 (fake)', appVersion: 'test' });
+      const reg = await post('/devices/register', { publicKey: pub, name: opts.name || 'Fake Host', os: 'Windows 11 (fake)', appVersion: 'test' });
       const ch = await post('/auth/device/challenge', { deviceId: reg.deviceId });
       const sig = await signEd25519(kp.secret, `breakdesk-auth-v1:${ch.nonce}:${reg.deviceId}`);
       const tok = await post('/auth/device/token', { challengeId: ch.challengeId, deviceId: reg.deviceId, signature: sig });
@@ -36,6 +36,7 @@ async function fakeHost(page, server, opts) {
       let control = null;
       let filesDc = null;
       const send = (m) => ws.send(JSON.stringify(m));
+      H.end = (reason) => send({ type: 'end', sessionId: session.sessionId, reason });
       ws.onmessage = async (ev) => {
         const m = JSON.parse(ev.data);
         H.events.push(m.type);
@@ -98,7 +99,7 @@ async function fakeHost(page, server, opts) {
           control.send(
             JSON.stringify({
               t: 'hello',
-              hostName: 'Fake Host',
+              hostName: opts.name || 'Fake Host',
               os: 'Windows 11',
               monitors: [
                 { index: 0, name: 'Monitor 1', x: 0, y: 0, width: 1920, height: 1080, scale: 1, primary: true },
@@ -131,6 +132,8 @@ async function fakeHost(page, server, opts) {
             H.controlsSent = true;
             sendControls();
           }
+          if (m.t === 'quality') H.quality = m;
+          if (m.t === 'viewport') H.viewport = m;
           if (m.t === 'restart') {
             // Como o computador de verdade: entrega o bilhete, some e volta aceitando só ele.
             opts.password = 'bilhete-de-volta';
@@ -210,6 +213,167 @@ async function fakeHost(page, server, opts) {
   );
 }
 
+/** Monitoramento: quatro computadores ao vivo, ampliar um, voltar, cair e reconectar. */
+async function wallScenario(browser, check) {
+  log('=== scenario wall');
+  const names = ['RECEPCAO', 'FINANCEIRO', 'ESTOQUE', 'VENDAS'];
+  const hosts = [];
+  for (const name of names) {
+    const page = await (await browser.newContext()).newPage();
+    const id = await fakeHost(page, SERVER, { name, password: name === 'VENDAS' ? null : 'segredo-123' });
+    hosts.push({ id, page });
+  }
+  const H = (i, f, a) => hosts[i].page.evaluate(f, a);
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 760 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+  await ctx.addInitScript((server) => {
+    if (!localStorage.getItem('breakdesk.web.settings.v1')) localStorage.setItem('breakdesk.web.settings.v1', JSON.stringify({ serverUrl: server, theme: 'dark' }));
+  }, SERVER);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => check(false, `viewer page error: ${e.message}`));
+  const shot = (n) => page.screenshot({ path: path.join(OUT, `wall-${n}.png`) });
+  const state = (i, s, timeout = 20000) => page.waitForSelector(`[data-testid=tile-${i}][data-state=${s}]`, { timeout });
+  const open = async () => {
+    await page.goto(APP);
+    await page.waitForSelector('[data-testid=connection-status][data-state=online]', { timeout: 15000 });
+    await page.click('[data-testid=nav-monitor]');
+  };
+  await open();
+  await shot('vazio');
+
+  const add = async (i, password) => {
+    await page.click(`[data-testid=tile-add-${i}]`);
+    await page.fill(`[data-testid=tile-id-${i}]`, hosts[i].id);
+    if (password) await page.fill(`[data-testid=tile-password-${i}]`, password);
+    await page.click(`[data-testid=tile-submit-${i}]`);
+  };
+  await add(0, 'segredo-123');
+  await add(1, 'segredo-123');
+  await add(2); // sem senha: o quadro pergunta
+  await state(2, 'auth');
+  await shot('senha');
+  await page.fill('[data-testid=tile-2] [data-testid=password-input]', 'errada');
+  await page.click('[data-testid=tile-2] [data-testid=auth-submit]');
+  await page.waitForSelector('[data-testid=tile-2] .field-error');
+  await page.fill('[data-testid=tile-2] [data-testid=password-input]', 'segredo-123');
+  await page.click('[data-testid=tile-2] [data-testid=auth-submit]');
+  await page.click('[data-testid=tile-add-3]');
+  await page.fill('[data-testid=tile-id-3]', hosts[0].id);
+  check(await page.isVisible('.tile-form .field-error'), 'the same computer cannot be added twice');
+  await shot('adicionar');
+  await page.fill('[data-testid=tile-id-3]', hosts[3].id);
+  await page.click('[data-testid=tile-submit-3]');
+  for (let i = 0; i < 4; i++) await state(i, 'streaming');
+  const playing = async () => {
+    const at = () => page.$$eval('.tile video', (vs) => vs.map((v) => (v.videoWidth > 0 ? v.getVideoPlaybackQuality().totalVideoFrames : 0)));
+    await page.waitForFunction(() => [...document.querySelectorAll('.tile video')].filter((v) => v.videoWidth > 0).length === 4, null, { timeout: 15000 });
+    const a = await at();
+    await page.waitForTimeout(1500);
+    const b = await at();
+    return b.filter((n, i) => n > a[i]).length;
+  };
+  check((await playing()) === 4, 'four computers live at the same time');
+  await shot('4-ao-vivo');
+  const q = await H(0, () => ({ q: window.__host.quality, v: window.__host.viewport }));
+  check(q.q.preset === 'auto' && q.q.fps === 10 && q.v.w > 300 && q.v.w < 1000, `small and light image in the wall (${JSON.stringify(q)})`);
+  const input = ['mm', 'md', 'mu', 'kd', 'ku', 'wh'];
+  await page.mouse.move(500, 300);
+  await page.keyboard.press('KeyA');
+  await page.waitForTimeout(300);
+  for (let i = 0; i < 4; i++) check(!(await H(i, (t) => window.__host.received.some((m) => t.includes(m.t)), input)), `no mouse or keyboard goes to computer ${i + 1} from the wall`);
+
+  // ampliar: mesma conexão, com controle; os outros três continuam
+  await page.click('[data-testid=tile-open-1]');
+  await page.waitForSelector('[data-testid=session-status][data-status=streaming]');
+  await page.waitForFunction(() => document.querySelector('[data-testid=remote-video]')?.videoWidth > 0);
+  await page.click('[data-testid=remote-stage]');
+  await page.keyboard.press('KeyB');
+  await page.waitForTimeout(600);
+  await shot('ampliado');
+  const big = await H(1, () => ({ fps: window.__host.quality.fps, w: window.__host.viewport.w, key: window.__host.received.some((m) => m.t === 'kd' && m.code === 'KeyB'), n: window.__host.events.filter((e) => e === 'incoming').length }));
+  check(big.key && big.fps >= 24 && big.w > 1500 && big.n === 1, `enlarging controls through the same connection (${JSON.stringify(big)})`);
+  for (const i of [0, 2, 3]) check(!(await H(i, (t) => window.__host.received.some((m) => t.includes(m.t)), input)), `computer ${i + 1} got nothing meanwhile`);
+  await page.click('[data-testid=block-input-button]');
+  await page.waitForSelector('[data-testid=block-input-button].alert');
+  await page.click('[data-testid=back-to-wall]');
+  await state(1, 'streaming');
+  await page.waitForTimeout(400);
+  const small = await H(1, () => ({ fps: window.__host.quality.fps, w: window.__host.viewport.w, block: window.__host.received.filter((m) => m.t === 'block_input').map((m) => m.on) }));
+  check(small.fps === 10 && small.w < 1000 && `${small.block}` === 'true,false', `going back: light image and the remote mouse is free (${JSON.stringify(small)})`);
+  check((await playing()) === 4, 'all four live after going back');
+
+  // conectar pelo Início a quem já está no monitoramento só amplia
+  await page.click('[data-testid=nav-home]');
+  await page.fill('[data-testid=remote-id-input]', hosts[0].id);
+  await page.click('[data-testid=connect-button]');
+  await page.waitForSelector('[data-testid=session-status][data-status=streaming]');
+  check((await H(0, () => window.__host.events.filter((e) => e === 'incoming').length)) === 1, 'connecting from Home reuses the wall connection');
+  // encerrar pela tela ampliada volta à grade, sem reconectar
+  await page.click('[data-testid=end-session]');
+  await state(0, 'idle');
+  check((await H(0, () => window.__host.ended)) != null, 'ending the enlarged one frees that computer');
+
+  // atualização: espera o monitoramento; com a janela fechada, ele pausa e volta quando ela abre
+  const inUse = () =>
+    page.evaluate(async () => {
+      const { platform } = await import('/src/platform/index.ts');
+      const { checkForUpdate, autoInstall } = await import('/src/session/updater.ts');
+      const { getApp, setApp } = await import('/src/store/app.ts');
+      platform.checkUpdate = async () => ({ available: true, version: '99.0.0', download: async () => {}, install: async () => true });
+      localStorage.removeItem('breakdesk.update.tried');
+      await checkForUpdate();
+      await new Promise((r) => setTimeout(r, 50));
+      await autoInstall();
+      const { phase } = getApp().update;
+      setApp({ update: null });
+      return phase === 'ready';
+    });
+  check(await inUse(), 'no update while monitoring');
+  await page.evaluate(async () => {
+    const { platform } = await import('/src/platform/index.ts');
+    const real = Date.now;
+    platform.isHidden = async () => !!window.__hidden;
+    window.__hidden = true;
+    Date.now = () => real() - 61_000; // fechada há um minuto
+    await new Promise((r) => setTimeout(r, 1500));
+    Date.now = real;
+    await new Promise((r) => setTimeout(r, 1500));
+  });
+  await state(1, 'waiting', 3000);
+  await state(3, 'idle', 3000);
+  check(!(await inUse()), 'window closed: the wall pauses and the update installs');
+  await page.evaluate(() => (window.__hidden = false));
+  await state(1, 'streaming', 30000);
+  await state(2, 'streaming', 30000);
+  await page.click('[data-testid=tile-connect-3]');
+  await state(3, 'streaming');
+  check(true, 'opening the window brings the wall back');
+
+  // queda: quem entrou com senha volta sozinho; quem entrou por aceite espera um clique
+  const before = await H(3, () => window.__host.events.filter((e) => e === 'incoming').length);
+  await H(1, () => window.__host.end('user'));
+  await H(2, () => window.__host.end('ended'));
+  await H(3, () => window.__host.end('ended'));
+  await Promise.race([state(2, 'waiting'), state(2, 'streaming')]);
+  await state(1, 'error');
+  await state(3, 'error');
+  await page.waitForTimeout(500);
+  await shot('queda');
+  await state(2, 'streaming', 40000);
+  check((await H(3, () => window.__host.events.filter((e) => e === 'incoming').length)) === before, 'reconnects by itself only with a password');
+  check(!!(await page.$('[data-testid=tile-1][data-state=error]')), 'never comes back when the other side ended on purpose');
+
+  // os quadros ficam para a próxima vez; as senhas não
+  const saved = await page.evaluate(() => JSON.stringify(localStorage));
+  check(!saved.includes('segredo-123'), 'passwords are never saved');
+  await page.click('[data-testid=tile-remove-3]');
+  await page.waitForSelector('[data-testid=tile-add-3]');
+  await H(2, () => (window.__host.ended = null));
+  await page.click('[data-testid=tile-remove-2]');
+  await page.waitForTimeout(500);
+  check((await H(2, () => window.__host.ended)) != null, 'removing ends the session');
+  await ctx.close();
+}
+
 async function run() {
   const browser = await chromium.launch();
   let failures = 0;
@@ -221,8 +385,9 @@ async function run() {
     }
   };
 
-  const only = process.env.SCENARIOS?.split(',');
-  for (const scenario of only ?? ['attended', 'password', 'restart']) {
+  const only = process.env.SCENARIOS?.split(',') ?? ['attended', 'password', 'restart', 'wall'];
+  if (only.includes('wall')) await wallScenario(browser, check);
+  for (const scenario of only.filter((s) => s !== 'wall')) {
     log('=== scenario', scenario);
     const hostCtx = await browser.newContext();
     const hostPage = await hostCtx.newPage();

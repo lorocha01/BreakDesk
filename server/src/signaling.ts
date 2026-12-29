@@ -436,7 +436,8 @@ export class SignalingHub {
             'ended',
             reason,
             [
-              [peer, 'peer_ended'],
+              // 'ended': o aplicativo de lá fechou ou reabriu; ninguém escolheu encerrar.
+              [peer, msg.reason === 'ended' ? 'peer_lost' : 'peer_ended'],
               [me, reason],
             ],
             { actorDevice: me, ip: conn.ip },

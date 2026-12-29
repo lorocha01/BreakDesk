@@ -8,7 +8,7 @@ import { Toasts } from './components/Toasts';
 import { BrandMark } from './components/ui';
 
 export function App() {
-  const hasViewer = useApp((s) => !!s.viewer);
+  const sessionId = useApp((s) => s.viewer?.sessionId);
   const booted = useApp((s) => s.booted);
   // A abertura toca uma vez, inteira; o app continua carregando por trás dela.
   const [intro, setIntro] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -37,7 +37,7 @@ export function App() {
 
   return (
     <>
-      {hasViewer ? <SessionView /> : <Shell />}
+      {sessionId ? <SessionView key={sessionId} /> : <Shell />}
       <IncomingModal />
       <OutgoingModal />
       <ComebackModal />

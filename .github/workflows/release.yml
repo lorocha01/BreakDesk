@@ -123,9 +123,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        de: ["0.8.0", "0.9.1"]
+        include:
+          - { de: "0.9.2", como: "-Sozinho" }
+          - { de: "0.9.2" }
+          - { de: "0.8.0" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Atualizar pelo aplicativo
         shell: pwsh
-        run: installer/windows/prova-atualizacao.ps1 -De ${{ matrix.de }} -Para $env:GITHUB_REF_NAME.TrimStart('v')
+        run: installer/windows/prova-atualizacao.ps1 -De ${{ matrix.de }} -Para $env:GITHUB_REF_NAME.TrimStart('v') ${{ matrix.como }}

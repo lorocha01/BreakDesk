@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   Command,
   FolderOpen,
+  LayoutGrid,
   Gauge,
   KeyRound,
   Keyboard,
@@ -212,6 +213,7 @@ function SessionBar({
   onMouseLeave: () => void;
 }) {
   const now = useNow();
+  const enlarged = useApp((a) => a.enlarged != null);
   const s = viewer.stats;
   const rtt = s.rttMs ?? s.pingMs;
   const statusLabel =
@@ -226,6 +228,11 @@ function SessionBar({
   return (
     <header className="session-bar" onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>
       <div className="sb-left">
+        {enlarged && (
+          <button className="icon-btn" onClick={() => controller.wall.collapse()} title={t.monitor.back} aria-label={t.monitor.back} data-testid="back-to-wall">
+            <LayoutGrid />
+          </button>
+        )}
         <Avatar seed={viewer.peer.deviceId} os={viewer.peer.os} />
         <div className="sb-peer">
           <div className="sb-name">{viewer.hostName || viewer.peer.name || t.common.unknown}</div>
@@ -766,7 +773,7 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
 
   const s = viewer.stats;
   const overlay = (() => {
-    if (viewer.status === 'auth') return <AuthOverlay viewer={viewer} />;
+    if (viewer.status === 'auth') return <AuthOverlay viewer={viewer} authenticate={(pw) => controller.viewer?.authenticate(pw)} />;
     if (viewer.status === 'reconnecting')
       return (
         <StageMessage icon={<WifiOff />} title={t.session.reconnecting} hint={t.session.reconnectingHint} spinner />
@@ -899,7 +906,7 @@ function StageMessage({ icon, title, hint, spinner }: { icon: ReactNode; title: 
   );
 }
 
-function AuthOverlay({ viewer }: { viewer: ViewerState }) {
+export function AuthOverlay({ viewer, authenticate, compact }: { viewer: ViewerState; authenticate: (password: string) => void; compact?: boolean }) {
   const [pw, setPw] = useState('');
   const blocked = viewer.authError === 'blocked';
   const left = viewer.authError?.startsWith('left:') ? viewer.authError.slice(5) : null;
@@ -921,24 +928,26 @@ function AuthOverlay({ viewer }: { viewer: ViewerState }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!pw || blocked) return;
-    controller.viewer?.authenticate(pw);
+    authenticate(pw);
     setPw('');
   };
   return (
     <div className="stage-msg">
-      <form className="auth-card" onSubmit={submit} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-        <div className="auth-icon">{blocked ? <MonitorOff /> : <KeyRound />}</div>
+      <form className={`auth-card${compact ? ' compact' : ''}`} onSubmit={submit} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+        {!compact && <div className="auth-icon">{blocked ? <MonitorOff /> : <KeyRound />}</div>}
         <div className="stage-msg-title">{t.session.authTitle}</div>
-        <div className="stage-msg-hint" data-testid="auth-hint">
-          {hint}
-        </div>
+        {!(compact && left != null) && (
+          <div className="stage-msg-hint" data-testid="auth-hint">
+            {hint}
+          </div>
+        )}
         {canClick && !blocked && !canPassword && <Loader2 className="spin" />}
         {!blocked && canPassword && !refused && (
           <>
             <input
               className={`input${left != null ? ' invalid' : ''}`}
               type="password"
-              autoFocus
+              autoFocus={!compact}
               value={pw}
               onChange={(e) => setPw(e.target.value)}
               placeholder={t.home.password}

@@ -12,7 +12,7 @@ import {
 } from '../net/protocol';
 import { uid } from '../lib/format';
 
-export type View = 'home' | 'history' | 'settings';
+export type View = 'home' | 'monitor' | 'history' | 'settings';
 export type NoticeKind = 'info' | 'success' | 'warning' | 'error';
 
 export interface Notice {
@@ -135,6 +135,20 @@ export interface ViewerState {
   remoteKeys: boolean;
 }
 
+/** Um quadro do monitoramento. */
+export interface WallSlot {
+  deviceId: string;
+  name: string;
+  os?: string;
+  /** waiting: a ligação caiu e o quadro volta sozinho. */
+  status: 'idle' | 'sending' | 'pending' | 'live' | 'waiting' | 'error';
+  reqId: string | null;
+  sessionId: string | null;
+  error: string | null;
+  /** null: desconectado, ou ampliado (o estado está em AppState.viewer). */
+  view: ViewerState | null;
+}
+
 /** Reconexão combinada: o computador remoto reiniciou, ou alguém entrou no Windows. */
 export interface ComebackState {
   targetId: string;
@@ -206,8 +220,12 @@ export interface AppState {
   notifications: Notice[];
   toasts: Toast[];
   recents: RecentDevice[];
-  outgoing: OutgoingState | null;  comeback: ComebackState | null;
+  outgoing: OutgoingState | null;
+  comeback: ComebackState | null;
   viewer: ViewerState | null;
+  wall: (WallSlot | null)[];
+  /** Quadro do monitoramento aberto na tela de sessão. */
+  enlarged: number | null;
   host: HostState | null;
   incoming: IncomingRequest[];
   /** A janela própria do pedido não abriu: mostra dentro do aplicativo. */
@@ -230,6 +248,34 @@ function loadRecents(): RecentDevice[] {
   }
 }
 
+const WALL_KEY = 'breakdesk.wall.v1';
+export const WALL_SIZE = 4;
+/** Imagem pequena, só para acompanhar: poucos quadros por segundo poupam internet e processador. */
+export const WALL_FPS = 10;
+
+export const emptySlots = (): null[] => Array<null>(WALL_SIZE).fill(null);
+
+function loadSlots(): (WallSlot | null)[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(WALL_KEY) ?? '[]') as (Pick<WallSlot, 'deviceId' | 'name' | 'os'> | null)[];
+    return emptySlots().map((_, i) => {
+      const s = saved[i];
+      return s?.deviceId ? { deviceId: s.deviceId, name: s.name, os: s.os, status: 'idle', reqId: null, sessionId: null, error: null, view: null } : null;
+    });
+  } catch {
+    return emptySlots();
+  }
+}
+
+/** Guarda quais computadores estão no monitoramento; as senhas, nunca. */
+export function saveSlots(wall: (WallSlot | null)[]): void {
+  try {
+    localStorage.setItem(WALL_KEY, JSON.stringify(wall.map((s) => s && { deviceId: s.deviceId, name: s.name, os: s.os })));
+  } catch {
+    /* ignore */
+  }
+}
+
 export const useApp = create<AppState>(() => ({
   booted: false,
   view: 'home',
@@ -242,8 +288,11 @@ export const useApp = create<AppState>(() => ({
   notifications: [],
   toasts: [],
   recents: loadRecents(),
-  outgoing: null,  comeback: null,
+  outgoing: null,
+  comeback: null,
   viewer: null,
+  wall: loadSlots(),
+  enlarged: null,
   host: null,
   incoming: [],
   incomingInApp: false,

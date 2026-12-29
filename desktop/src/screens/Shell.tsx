@@ -1,5 +1,5 @@
 import { isPublicServer } from '../net/protocol';
-import { History as HistoryIcon, House, Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
+import { History as HistoryIcon, House, LayoutGrid, Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { t } from '../i18n';
 import { formatId } from '../lib/format';
@@ -11,16 +11,19 @@ import { StatusPill } from '../components/StatusPill';
 import { NotificationsButton } from '../components/Notifications';
 import { Home } from './Home';
 import { HistoryScreen } from './History';
+import { MonitorScreen } from './Monitor';
 import { SettingsScreen } from './Settings';
 
 const NAV: { view: View; label: string; icon: ReactNode }[] = [
   { view: 'home', label: t.nav.home, icon: <House /> },
+  { view: 'monitor', label: t.nav.monitor, icon: <LayoutGrid /> },
   { view: 'history', label: t.nav.history, icon: <HistoryIcon /> },
   { view: 'settings', label: t.nav.settings, icon: <SettingsIcon /> },
 ];
 
 const TITLES: Record<View, { title: string; sub: string }> = {
   home: { title: t.home.greeting, sub: t.home.subtitle },
+  monitor: { title: t.monitor.title, sub: t.monitor.subtitle },
   history: { title: t.history.title, sub: t.history.subtitle },
   settings: { title: t.settings.title, sub: t.settings.subtitle },
 };
@@ -30,6 +33,7 @@ export function Shell() {
   const deviceId = useApp((s) => s.deviceId);
   const theme = useApp((s) => s.settings.theme);
   const host = useApp((s) => s.host);
+  const monitoring = useApp((s) => s.wall.some((w) => w?.view));
   const serverError = useApp((s) => s.serverError);
   const conn = useApp((s) => s.conn);
   const resolvedDark = document.documentElement.dataset.theme === 'dark';
@@ -55,6 +59,7 @@ export function Shell() {
               {n.icon}
               <span>{n.label}</span>
               {n.view === 'home' && host && <span className="nav-live" title={t.hosting.active} />}
+              {n.view === 'monitor' && monitoring && <span className="nav-live" title={t.nav.monitor} />}
             </button>
           ))}
         </nav>
@@ -102,6 +107,7 @@ export function Shell() {
         )}
         <div className="content" key={view}>
           {view === 'home' && <Home />}
+          {view === 'monitor' && <MonitorScreen />}
           {view === 'history' && <HistoryScreen />}
           {view === 'settings' && <SettingsScreen />}
         </div>

@@ -11,11 +11,22 @@ import {
 } from '../net/protocol';
 import type { Platform } from '../platform/types';
 import { t } from '../i18n';
-import { emptyStats, getApp, notify, patchViewer, upsertTransfer, type Stats } from '../store/app';
+import { emptyStats, notify, upsertTransfer, type Stats, type ViewerState } from '../store/app';
 import { uid } from '../lib/format';
 import { ViewerFiles } from './files';
 
+/** Onde fica o estado desta sessão: na tela de sessão ou num quadro do monitoramento. */
+export interface ViewSlot {
+  get: () => ViewerState | null;
+  patch: (patch: Partial<ViewerState> | ((v: ViewerState) => Partial<ViewerState>)) => void;
+}
+
 export interface ViewerDeps {
+  view: ViewSlot;
+  /** Senha já conhecida, para não perguntar de novo. */
+  password: () => string | null;
+  /** O outro lado conferiu a senha enviada. */
+  onAuth?: (password: string, ok: boolean) => void;
   platform: Platform;
   sendSignal: (data: SignalData) => void;
   /** Viewer decided the session must end (security failure, bye, …). */
@@ -57,6 +68,7 @@ export function qualityLevel(s: Pick<Stats, 'rttMs' | 'fps' | 'packetLoss' | 'pi
 export class ViewerSession {
   readonly sessionId: string;
   readonly files: ViewerFiles;
+  private readonly view: ViewSlot;
   private pc: RTCPeerConnection | null = null;
   private control: RTCDataChannel | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
@@ -71,14 +83,16 @@ export class ViewerSession {
   private pingSeq = 1;
   private gotHello = false;
   private passwordTried = false;
+  private lastPassword: string | null = null;
 
   constructor(
     private info: SessionStartedPayload,
     private deps: ViewerDeps,
   ) {
     this.sessionId = info.sessionId;
+    this.view = deps.view;
     this.files = new ViewerFiles(deps.platform, (patch) =>
-      patchViewer((v) => ({ transfers: upsertTransfer(v.transfers, patch) })),
+      this.view.patch((v) => ({ transfers: upsertTransfer(v.transfers, patch) })),
     );
   }
 
@@ -124,7 +138,7 @@ export class ViewerSession {
     pc.ontrack = (ev) => {
       if (this.pc !== pc) return;
       const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-      patchViewer({ stream });
+      this.view.patch({ stream });
     };
     pc.ondatachannel = (ev) => {
       if (this.pc !== pc) return;
@@ -141,8 +155,8 @@ export class ViewerSession {
       if (this.discTimer) clearTimeout(this.discTimer);
       this.discTimer = null;
       this.restartAttempts = 0;
-      const cur = getApp().viewer?.status;
-      if (cur === 'reconnecting') patchViewer({ status: this.gotHello ? 'streaming' : 'connecting' });
+      const cur = this.view.get()?.status;
+      if (cur === 'reconnecting') this.view.patch({ status: this.gotHello ? 'streaming' : 'connecting' });
     } else if (st === 'disconnected') {
       if (!this.discTimer) {
         this.discTimer = setTimeout(() => {
@@ -161,7 +175,7 @@ export class ViewerSession {
     if (!force && now - this.lastRestart < 6000) return;
     this.lastRestart = now;
     this.restartAttempts++;
-    patchViewer({ status: 'reconnecting' });
+    this.view.patch({ status: 'reconnecting' });
     if (this.restartAttempts > 6) {
       this.deps.onFatal('connection_failed');
       return;
@@ -246,22 +260,24 @@ export class ViewerSession {
     switch (msg.t) {
       case 'auth_required': {
         const authMethods = msg.methods ?? ['password'];
-        const pw = getApp().pendingPassword;
+        const pw = this.deps.password();
         if (pw && !this.passwordTried && authMethods.includes('password')) {
           this.passwordTried = true;
-          patchViewer({ authMethods });
+          this.view.patch({ authMethods });
           this.authenticate(pw);
         } else {
-          patchViewer({ status: 'auth', authBusy: false, authMethods });
+          this.view.patch({ status: 'auth', authBusy: false, authMethods });
         }
         break;
       }
       case 'auth_result': {
+        if (this.lastPassword != null) this.deps.onAuth?.(this.lastPassword, msg.ok);
+        this.lastPassword = null;
         if (msg.ok) {
-          patchViewer({ authError: null, authBusy: false, status: this.gotHello ? 'streaming' : 'connecting' });
+          this.view.patch({ authError: null, authBusy: false, status: this.gotHello ? 'streaming' : 'connecting' });
         } else {
           const blocked = msg.reason === 'blocked' || msg.attemptsLeft === 0;
-          patchViewer({
+          this.view.patch({
             status: 'auth',
             authBusy: false,
             authError: blocked
@@ -275,8 +291,8 @@ export class ViewerSession {
       }
       case 'hello': {
         this.gotHello = true;
-        const s = getApp().viewer;
-        patchViewer({
+        const s = this.view.get();
+        this.view.patch({
           status: 'streaming',
           monitors: msg.monitors,
           currentMonitor: msg.current,
@@ -293,13 +309,13 @@ export class ViewerSession {
         this.deps.onComeback(msg.ticket, msg.after);
         break;
       case 'monitor_changed':
-        patchViewer((v) => ({
+        this.view.patch((v) => ({
           currentMonitor: msg.index,
           monitors: v.monitors.map((m) => (m.index === msg.index ? { ...m, width: msg.width, height: msg.height } : m)),
         }));
         break;
       case 'stats':
-        patchViewer((v) => ({
+        this.view.patch((v) => ({
           stats: {
             ...v.stats,
             hostFps: msg.fps,
@@ -311,7 +327,7 @@ export class ViewerSession {
         break;
       case 'pong': {
         const pingMs = Math.max(0, Date.now() - msg.ts);
-        patchViewer((v) => {
+        this.view.patch((v) => {
           const stats = { ...v.stats, pingMs };
           return { stats: { ...stats, level: qualityLevel(stats) } };
         });
@@ -319,7 +335,7 @@ export class ViewerSession {
       }
       case 'chat':
         this.deps.onChat(msg.text);
-        patchViewer((v) => ({
+        this.view.patch((v) => ({
           chat: [...v.chat, { id: msg.id || uid(), from: 'peer', text: msg.text, ts: msg.ts || Date.now() }],
           unread: v.unread + 1,
         }));
@@ -328,7 +344,7 @@ export class ViewerSession {
         const { canBlockInput, inputBlocked, volume, display, restart, reason } = msg;
         // Enquanto o usuário mexe no volume, a resposta (atrasada) do host não puxa o controle de volta.
         const adjusting = Date.now() - this.volumeTouched < 600;
-        patchViewer((v) => ({
+        this.view.patch((v) => ({
           controls: { canBlockInput, inputBlocked, display, restart, volume: adjusting && volume ? (v.controls?.volume ?? volume) : volume },
         }));
         if (reason === 'local_release') notify('warning', t.session.blockReleased, t.session.blockReleasedHint);
@@ -336,7 +352,7 @@ export class ViewerSession {
         break;
       }
       case 'perm':
-        patchViewer({ permissions: msg.permissions });
+        this.view.patch({ permissions: msg.permissions });
         break;
       case 'bye':
         this.deps.onFatal(msg.reason || 'peer_ended');
@@ -354,18 +370,19 @@ export class ViewerSession {
 
   /** Input events are dropped locally when the host did not grant `input`. */
   sendInput(msg: ViewerControlMsg): void {
-    const v = getApp().viewer;
+    const v = this.view.get();
     if (!v || !v.permissions.input || v.status !== 'streaming') return;
     this.sendControl(msg);
   }
 
   authenticate(password: string): void {
-    patchViewer({ authBusy: true });
-    if (!this.sendControl({ t: 'auth', password })) patchViewer({ authBusy: false });
+    this.view.patch({ authBusy: true });
+    this.lastPassword = password;
+    if (!this.sendControl({ t: 'auth', password })) this.view.patch({ authBusy: false });
   }
 
   setQuality(preset: QualityPreset, fps: number): void {
-    patchViewer({ quality: preset, fps });
+    this.view.patch({ quality: preset, fps });
     this.sendControl({ t: 'quality', preset, fps });
   }
 
@@ -380,7 +397,7 @@ export class ViewerSession {
   /** Volume do computador remoto. Agrupa os envios enquanto o controle é arrastado. */
   setVolume(change: { level?: number; muted?: boolean }): void {
     this.volumeTouched = Date.now();
-    patchViewer((v) =>
+    this.view.patch((v) =>
       v.controls?.volume ? { controls: { ...v.controls, volume: { ...v.controls.volume, ...change } } } : {},
     );
     if (this.volumePending) {
@@ -421,7 +438,7 @@ export class ViewerSession {
   sendChat(text: string): void {
     const msg = { t: 'chat' as const, id: uid(), text, ts: Date.now() };
     if (this.sendControl(msg)) {
-      patchViewer((v) => ({ chat: [...v.chat, { id: msg.id, from: 'me', text, ts: msg.ts }] }));
+      this.view.patch((v) => ({ chat: [...v.chat, { id: msg.id, from: 'me', text, ts: msg.ts }] }));
     }
   }
 
@@ -478,7 +495,7 @@ export class ViewerSession {
       }
       this.prevBytes = { bytes, t: now, lost, recv };
     }
-    patchViewer((v) => {
+    this.view.patch((v) => {
       const stats = { ...v.stats, ...next };
       return { stats: { ...stats, level: qualityLevel(stats) } };
     });
@@ -487,7 +504,7 @@ export class ViewerSession {
   /** Envia a amostra atual (se a rota já é conhecida). Também chamado antes de encerrar. */
   reportMetrics(): void {
     if (this.closed || !this.deps.sendMetrics) return;
-    const s = getApp().viewer?.stats;
+    const s = this.view.get()?.stats;
     if (!s?.route) return;
     this.deps.sendMetrics({
       route: s.route,

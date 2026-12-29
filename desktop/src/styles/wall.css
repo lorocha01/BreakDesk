@@ -1,0 +1,252 @@
+/* Monitoramento: quatro computadores ao vivo. */
+.wall {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 460px;
+  animation: rise-in var(--dur-slow) var(--ease);
+}
+.wall-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.wall-count {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+.wall-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--deck);
+  color: var(--text);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.tile.live:hover,
+.tile.live:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand), 0 16px 40px -24px var(--brand-ring);
+}
+.tile-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  flex: none;
+  padding: 0 6px 0 12px;
+}
+.tile-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.tile-dot.on {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+.tile-dot.live,
+.tile-dot.sending,
+.tile-dot.pending,
+.tile-dot.waiting {
+  background: var(--warning);
+}
+.tile-dot.error {
+  background: var(--danger);
+}
+.tile-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile-os {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile-form .tile-name {
+  flex: 1;
+}
+.tile-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.tile-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--stage);
+}
+.tile-video {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.tile-open {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #f2f2f2;
+  cursor: pointer;
+}
+.tile-open:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.tile-open > svg {
+  width: 22px;
+}
+.tile-open-label {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.tile-open:hover .tile-open-label,
+.tile-open:focus-visible .tile-open-label {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.tile-msg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  padding: 12px;
+  text-align: center;
+  color: #f2f2f2;
+  font-size: 13.5px;
+}
+.tile-msg p {
+  color: #a0a0a0;
+  font-size: 12.5px;
+}
+.tile-msg .btn {
+  margin-top: 8px;
+}
+.tile-msg .btn-ghost {
+  color: #f2f2f2;
+}
+.tile-msg .btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.tile-msg-icon > svg {
+  width: 22px;
+  height: 22px;
+  color: #ff8fa3;
+}
+.tile-empty {
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tile-empty svg {
+  width: 22px;
+  color: var(--brand);
+  transition: transform var(--dur-slow) var(--spring);
+}
+.tile-empty:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+.tile-empty:hover svg {
+  transform: rotate(90deg);
+}
+.tile-fields {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  width: min(100%, 340px);
+  margin: 0 auto;
+  padding: 0 14px 10px;
+}
+.tile-known {
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+}
+.tile-known button {
+  max-width: 50%;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tile-known button:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+/* Pedido de senha dentro do quadro. */
+.auth-card.compact {
+  width: min(300px, 100vw);
+  gap: 7px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: #f2f2f2;
+}
+.auth-card.compact .stage-msg-title {
+  font-size: 14px;
+}
+.auth-card.compact .stage-msg-hint {
+  margin: 0;
+  color: #a0a0a0;
+  font-size: 12px;
+}
+.auth-card.compact .field-error {
+  color: #ff8f6c;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wall {
+    animation: none;
+  }
+}

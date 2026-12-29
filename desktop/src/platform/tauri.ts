@@ -76,6 +76,7 @@ export const tauriPlatform: Platform = {
     return new TauriSink(id, fileIndex, finalPath);
   },
   abortDownload: (id) => invoke('dl_abort', { id }),
+  isHidden: async () => !(await getCurrentWindow().isVisible()),
   captureKeys(cb) {
     onKey = cb;
     let on = true;

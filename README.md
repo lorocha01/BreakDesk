@@ -20,6 +20,9 @@ relay TURN quando não permite.
   colar texto, ajuste automático de resolução, tela cheia, vários monitores, qualidade e FPS.
   No Windows: bloqueio do mouse e do teclado físicos do computador remoto (quem está nele
   destrava com Ctrl+Alt+L) e controle do volume.
+- **Monitoramento:** até quatro computadores ao vivo na mesma tela, em imagem leve e sem controle;
+  um clique amplia e controla pela mesma conexão. Volta sozinho quando a ligação cai (com senha), nunca
+  quando o outro lado encerra. Com a janela fechada, pausa e libera os computadores para se atualizarem.
 - **Arquivos:** navegador do disco remoto, envio e recebimento de arquivos e **pastas**,
   barra de progresso, velocidade, tempo restante e cancelamento.
 - **Comunicação:** chat durante a sessão e notificações de conexão e desconexão.

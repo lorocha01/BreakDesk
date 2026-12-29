@@ -112,5 +112,7 @@ export interface Platform {
    * Devolve a função que desliga. Só no Windows; nos outros, as teclas chegam pela página.
    */
   captureKeys?(onKey: (code: string, down: boolean) => void): () => void;
+  /** A janela está fechada na bandeja. */
+  isHidden?(): Promise<boolean>;
   host: HostApi | null;
 }
