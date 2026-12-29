@@ -22,10 +22,15 @@ jobs:
           $p = Start-Process $i -ArgumentList '/S' -Wait -PassThru; "instalador $($p.ExitCode)"
           Get-ChildItem "$env:ProgramFiles\BreakDesk" | Format-Table Name,Length
           $e = "$env:ProgramFiles\BreakDesk\BreakDeskService.exe"
-          foreach ($a in 'nada','stop','install') { $p = Start-Process $e -ArgumentList $a -Wait -PassThru; "$a {0:X8}" -f $p.ExitCode }
-          Copy-Item baixado\prova.exe "$env:ProgramFiles\BreakDesk\prova.exe"
-          $p = Start-Process "$env:ProgramFiles\BreakDesk\prova.exe" -Wait -PassThru -NoNewWindow; "prova {0:X8}" -f $p.ExitCode
-          $p = Start-Process "$env:ProgramFiles\BreakDesk\BreakDesk.exe" -PassThru; Start-Sleep 8; "app saiu: $($p.HasExited) {0:X8}" -f $p.ExitCode
-          Start-Sleep 5
-          Get-WinEvent -LogName Application -MaxEvents 40 | Where-Object Id -in 1000,1001 | ForEach-Object { $_.Message; '-----' }
+          $o = (Get-Command objdump -ErrorAction SilentlyContinue).Source; if (-not $o) { $o = (Get-ChildItem C:\mingw64\bin\objdump.exe).FullName }; "objdump $o"
+          & $o -p $e | Select-String 'ImageBase|DllCharacteristics|TLS|Thread Storage|MajorOSystem|MajorSubsystem'
+          & $o -h $e
+          & $o -d --start-address=0x1407269c0 --stop-address=0x140726a70 $e
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://github.com/lorocha01/BreakDesk/releases/download/v0.6.0/BreakDesk-Setup-0.6.0.exe -OutFile v060.exe
+          Remove-Item "$env:ProgramFiles\BreakDesk\BreakDesk.exe"
+          Start-Process .\v060.exe -ArgumentList '/S' -Wait
+          Get-Item "$env:ProgramFiles\BreakDesk\BreakDesk.exe" | Format-List Length
+          foreach ($n in 1..3) { $p = Start-Process "$env:ProgramFiles\BreakDesk\BreakDesk.exe" -PassThru; Start-Sleep 5; "0.6.0 saiu: $($p.HasExited) {0:X8}" -f $p.ExitCode; Stop-Process -Name BreakDesk -Force -ErrorAction SilentlyContinue }
+          Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object Id -eq 1000 | Select-Object -First 1 | ForEach-Object { $_.Message }
           exit 0
