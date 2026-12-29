@@ -6,6 +6,7 @@ use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -27,6 +28,8 @@ use breakdesk_core::protocol::{
 use breakdesk_core::settings::{ApprovalMode, AuditEvent, Secrets, Settings, Store};
 
 const TRAY_ID: &str = "breakdesk-tray";
+/// The windows exist: from here on a failure is not a failure to open.
+static STARTED: AtomicBool = AtomicBool::new(false);
 
 struct DlFile {
     file: std::fs::File,
@@ -265,11 +268,13 @@ fn app_log(app: AppHandle, level: String, message: String) {
 }
 
 fn write_log(app: &AppHandle, level: &str, message: &str) {
-    use std::io::Write;
-    let Ok(dir) = app.path().app_config_dir() else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(dir) = app.path().app_config_dir() {
+        write_log_in(&dir, level, message);
+    }
+}
+
+fn write_log_in(dir: &std::path::Path, level: &str, message: &str) {
+    let _ = std::fs::create_dir_all(dir);
     let path = dir.join("breakdesk.log");
     if std::fs::metadata(&path)
         .map(|m| m.len() > 1 << 20)
@@ -810,6 +815,25 @@ fn build_tray(app: &tauri::App) -> tauri::Result<MenuItem<Wry>> {
     Ok(end)
 }
 
+/// Without a console, a failure while opening would be invisible: goes to the log and to a message.
+#[cfg(windows)]
+fn report_startup_failures(id: &str) {
+    let dir = std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(id));
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        if let Some(dir) = &dir {
+            write_log_in(dir, "error", &format!("falha interna: {info}"));
+        }
+        let main = std::thread::current().name() == Some("main");
+        if main && !STARTED.load(Ordering::Relaxed) {
+            breakdesk_core::win::instance::alert(&format!(
+                "O BreakDesk não conseguiu abrir.\n\nReinicie o computador e tente de novo. Se continuar, mande uma foto desta mensagem para o suporte.\n\n{info}"
+            ));
+        }
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::fmt()
@@ -819,6 +843,21 @@ pub fn run() {
             }),
         )
         .try_init();
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    {
+        use breakdesk_core::win::instance::{self, Running};
+        let id = context.config().identifier.clone();
+        match instance::show_elevated(&id) {
+            Running::No => report_startup_failures(&id),
+            Running::Shown => return,
+            Running::Unreachable => {
+                return instance::alert(
+                    "O BreakDesk já está aberto como administrador e não respondeu.\n\nClique com o botão direito no ícone dele, perto do relógio, escolha Sair e abra de novo. Se não encontrar o ícone, reinicie o computador.",
+                )
+            }
+        }
+    }
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -832,6 +871,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            #[cfg(windows)]
+            breakdesk_core::win::instance::accept_requests(&app.config().identifier);
             let dir = app.path().app_config_dir()?;
             let identity = Arc::new(Identity::load_or_create(&dir)?);
             let store = Arc::new(Store::new(&dir)?);
@@ -872,6 +913,7 @@ pub fn run() {
             if !minimized {
                 show_main(app.handle());
             }
+            STARTED.store(true, Ordering::Relaxed);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -909,6 +951,6 @@ pub fn run() {
             discover_servers,
             app_log,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running BreakDesk");
 }

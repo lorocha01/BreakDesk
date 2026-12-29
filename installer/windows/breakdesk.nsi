@@ -45,7 +45,8 @@ BrandingText "BreakDesk ${VERSION}"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\BreakDesk.exe"
+!define MUI_FINISHPAGE_RUN ""
+!define MUI_FINISHPAGE_RUN_FUNCTION AbrirBreakDesk
 !define MUI_FINISHPAGE_RUN_TEXT "Abrir o BreakDesk agora"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -164,13 +165,18 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; Atualização automática (/S /UPDATE /R): reabre o aplicativo. Pelo Explorer, para não herdar
-; os direitos de administrador do instalador.
+; Pelo Explorer, para o aplicativo não herdar os direitos de administrador do instalador: aberto
+; assim, ele não aceitaria os 2 cliques normais depois.
+Function AbrirBreakDesk
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\BreakDesk.exe"'
+FunctionEnd
+
+; Atualização automática (/S /UPDATE /R): reabre o aplicativo.
 Function .onInstSuccess
   ${GetParameters} $0
   ${GetOptions} $0 "/R" $1
   ${IfNot} ${Errors}
-    Exec '"$WINDIR\explorer.exe" "$INSTDIR\BreakDesk.exe"'
+    Call AbrirBreakDesk
   ${EndIf}
 FunctionEnd
 

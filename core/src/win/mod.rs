@@ -5,5 +5,6 @@
 pub mod block;
 pub mod display;
 pub mod dxgi;
+pub mod instance;
 pub mod mf;
 pub mod volume;
