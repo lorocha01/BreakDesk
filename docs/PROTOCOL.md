@@ -168,10 +168,15 @@ Host → viewer:
   Para diagnóstico, o host aceita `BREAKDESK_CAPTURE=gdi` e `BREAKDESK_ENCODER=openh264` no ambiente.
 - `{t:'pong', id, ts}`
 - `{t:'chat', id, text, ts}`
-- `{t:'controls', canBlockInput, inputBlocked, volume:{level,muted}|null, display:{current,own,modes}|null, reason?}` — depois do `hello` e
+- `{t:'controls', canBlockInput, inputBlocked, volume:{level,muted}|null, display:{current,own,modes}|null, restart, reason?}` — depois do `hello` e
   a cada mudança. `volume: null`: sem dispositivo de saída ou sem suporte. `reason`: `local_release`
   (quem está no computador destravou; `canBlockInput` fica `false` até o fim da sessão) ou `failed`.
-  Hosts antigos não enviam: o viewer deixa os dois controles desativados.
+  Hosts antigos não enviam: o viewer deixa os dois controles desativados. `restart`: `yes`, `no` (sem
+  o serviço do Windows) ou `server` (PC do servidor, que só volta depois do login). O viewer pede com
+  `{t:'restart'}`, que exige a permissão de controle.
+- `{t:'comeback', ticket, after}`: a conexão vai cair de propósito (`after`: `restart` ou `login`).
+  Conectar de novo ao mesmo ID e enviar `ticket` como senha. O `hello` traz `loginScreen: true` quando
+  não há ninguém logado. Ver `SERVICO.md`.
 - `{t:'perm', permissions}`
 - `{t:'bye', reason}`
 

@@ -17,7 +17,7 @@ uma maquete. A proposta é **evoluir essa base para o BreakDesk** em vez de rees
 | Mouse e teclado | ✅ completos, com atalhos especiais | — |
 | Áudio | ❌ | WASAPI loopback + Opus |
 | Qualidade, resolução, multi-monitor, tela cheia | ✅ | — |
-| Reiniciar o computador remoto | ❌ | Comando de reinício + reconexão automática após o boot (exige o serviço) |
+| Reiniciar o computador remoto | ✅ com volta automática (`docs/SERVICO.md`) | No PC do servidor: o servidor precisa abrir antes do login |
 | Reconexão automática, latência, P2P/relay | ✅ ICE restart, carência de 45 s, indicador | — |
 | Internet sem abrir portas | ✅ STUN + TURN (coturn) | TURN sobre TLS na porta 443 para redes corporativas restritivas |
 | Transferência de arquivos e pastas | ✅ progresso, velocidade, cancelamento | — |
@@ -26,9 +26,9 @@ uma maquete. A proposta é **evoluir essa base para o BreakDesk** em vez de rees
 | Painel web administrativo | ❌ | Painel completo (dashboard, dispositivos, técnicos, sessões) |
 | Técnicos com login e permissões | ⚠️ contas simples, sem papéis | Papéis, permissões, unidades, histórico por técnico |
 | Servidor ID + Relay próprios | ✅ servidor Node + coturn + Caddy (TLS) | Métricas e monitoramento, escala horizontal (Redis) |
-| Instalador Windows | ✅ NSIS + MSI, firewall, WebView2 | Instalação do serviço Windows, desinstalação completa do serviço |
+| Instalador Windows | ✅ NSIS, firewall, WebView2, serviço | Assinatura de código |
 | Atualização automática | ⚠️ plugin configurado, sem servidor de versões | Endpoint de versões no servidor próprio + assinatura |
-| Telas seguras (UAC, bloqueio, Ctrl+Alt+Del) | ❌ | Serviço Windows rodando como SYSTEM |
+| Telas seguras (UAC, bloqueio, Ctrl+Alt+Del) | ✅ `service/` (`docs/SERVICO.md`) | — |
 | Identidade visual BreakDesk | ❌ (marca Nexo, roxo/verde-água) | Nome, ícone, paleta azul-escuro/preto/branco/azul vibrante |
 
 Também existe um módulo `desktop/src/demo.ts` (apenas em desenvolvimento, excluído do build

@@ -66,6 +66,8 @@
   também cai ao encerrar a sessão, perder a conexão, retirar a permissão ou fechar o aplicativo, e o
   Ctrl+Alt+Del nunca é bloqueado. Cada bloqueio e desbloqueio vai para a auditoria local. Limite: o
   Windows não aplica o bloqueio enquanto a janela ativa é de um programa executado como administrador.
+- Reinício remoto, telas protegidas e atualização pelo serviço do Windows: ver `SERVICO.md`. O reinício
+  exige a permissão de controle, avisa na tela e vai para a auditoria local.
 - Resolução do monitor remoto: exige a permissão de controle, não é gravada no Windows e volta à do
   usuário no fim da sessão. Cada troca vai para a auditoria local.
 - Métricas de qualidade só são aceitas do viewer da própria sessão ativa e com intervalo mínimo

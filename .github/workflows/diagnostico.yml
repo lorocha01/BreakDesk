@@ -1,0 +1,29 @@
+# Temporário: usa os instaladores já gerados por outra execução.
+name: diagnostico
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/diagnostico.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  d:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: instaladores, path: baixado, run-id: 52455975580, github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          foreach ($d in 'mfplat','mf','mfreadwrite','d3d11','dxgi','dwmapi','sas','wtsapi32') { "$d $(Test-Path $env:SystemRoot\System32\$d.dll)" }
+          $i = (Get-ChildItem baixado\BreakDesk-Setup-SERVIDOR-*.exe)[0].FullName
+          $p = Start-Process $i -ArgumentList '/S' -Wait -PassThru; "instalador $($p.ExitCode)"
+          Get-ChildItem "$env:ProgramFiles\BreakDesk" | Format-Table Name,Length
+          $p = Start-Process "$env:ProgramFiles\BreakDesk\BreakDeskService.exe" -ArgumentList install -Wait -PassThru
+          "install {0:X8}" -f $p.ExitCode
+          $l = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk\servico.log"
+          if (Test-Path $l) { Get-Content $l }
+          sc.exe qc BreakDesk; sc.exe query BreakDesk
+          exit 0

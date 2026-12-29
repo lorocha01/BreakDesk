@@ -141,12 +141,11 @@ Veja [docs/TESTING.md](docs/TESTING.md), que também traz o roteiro de teste man
 
 ## Limitações conhecidas / próximos passos
 
-- Telas seguras do Windows (UAC, Ctrl+Alt+Del, tela de bloqueio) exigem um serviço Windows
-  rodando como SYSTEM.
+- Telas protegidas (UAC, bloqueio, login), reinício remoto e atualização sem administrador dependem do
+  serviço do Windows, instalado junto (ver `docs/SERVICO.md`). No PC do servidor, o reinício remoto fica desligado.
 - Ainda faltam: transmissão de áudio, sincronização de área de transferência, captura via
   DXGI/WGC e codificação por hardware.
 - OpenH264 compilado do código-fonte não tem a cobertura de patentes da Cisco. Veja SECURITY.md
   antes de distribuir comercialmente.
-- A atualização automática pede confirmação do Windows (UAC) a cada versão; dispensá-la exige o serviço Windows.
 - O servidor guarda presença e sessões em memória, então roda em uma instância só. Para
   escalar horizontalmente, é preciso Redis ou pub/sub.

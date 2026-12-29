@@ -97,9 +97,7 @@
 
 ## Limitações conhecidas (roadmap)
 
-- **Tela segura do Windows (UAC, Ctrl+Alt+Del, tela de bloqueio)** exige um serviço Windows
-  rodando como SYSTEM que troca de *desktop* (`OpenInputDesktop`/`SetThreadDesktop`); o app
-  atual roda na sessão do usuário. O `breakdesk-hostd` é a base para esse serviço.
+- **Telas protegidas do Windows**: atendidas pelo serviço (`docs/SERVICO.md`); os limites dele estão lá.
 - **Áudio** (WASAPI loopback + Opus) ainda não implementado — a configuração aparece desabilitada.
 - **Captura DXGI/Windows Graphics Capture**: hoje via `xcap`; um backend WGC aumentaria FPS em 4K.
 - **Codificação por hardware** (NVENC/QSV/AMF via Media Foundation) é um próximo passo natural.

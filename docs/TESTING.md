@@ -104,6 +104,14 @@ O autoteste imprime `capture backend: DXGI` e `encoder backend: <nome do MFT>` (
 caminhos alternativos: `BREAKDESK_CAPTURE=gdi` e `BREAKDESK_ENCODER=openh264`. Numa sessão real,
 o painel de estatísticas do viewer mostra os mesmos backends.
 
+## Prova do serviço num Windows de verdade
+
+Mudanças em `service/` ou `installer/` rodam `installer/windows/prova.ps1` no GitHub Actions (job
+`prova` do workflow `release`): instala, captura e digita na tela protegida, bloqueia o computador,
+pede e cancela um reinício, atualiza como SYSTEM e desinstala. As imagens capturadas e o log ficam no
+artefato `provas`. O que a máquina do GitHub não permite provar: reiniciar de verdade, a tela de
+login sem ninguém logado e o aviso do UAC.
+
 ## Limitações do ambiente de teste
 
 Os testes automáticos rodam em Linux (Xvfb). O código específico do Windows (SendInput,
