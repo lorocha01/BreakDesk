@@ -24,20 +24,15 @@ fn helper() -> Result<File> {
     pipe::connect(&helper_pipe(session), true)
 }
 
-fn call_with(msg: &ServiceMsg, extra: &[u8]) -> Result<ServiceReply> {
+/// Fails right away when the service is not installed.
+pub fn call(msg: ServiceMsg) -> Result<ServiceReply> {
     let mut p = pipe::connect(SERVICE_PIPE, true)?;
-    write_msg(&mut p, msg)?;
-    p.write_all(extra)?;
+    write_msg(&mut p, &msg)?;
     let r: ServiceReply = read_msg(&mut p)?;
     if let Some(e) = r.error {
         bail!(e);
     }
     Ok(r)
-}
-
-/// Fails right away when the service is not installed.
-pub fn call(msg: ServiceMsg) -> Result<ServiceReply> {
-    call_with(&msg, &[])
 }
 
 /// Win+L reaches the remote computer, and not this one, until this is dropped. If the app dies,
@@ -61,7 +56,14 @@ pub fn update(installer: &[u8], signature: &str) -> Result<()> {
         signature: signature.into(),
         len: installer.len() as u64,
     };
-    call_with(&msg, installer).map(drop)
+    let mut p = pipe::connect(SERVICE_PIPE, true)?;
+    write_msg(&mut p, &msg)?;
+    p.write_all(installer)?;
+    match read_msg::<ServiceReply>(&mut p) {
+        Ok(ServiceReply { error: Some(e), .. }) => bail!(e),
+        // No answer: the installer has already stopped the service to replace it.
+        Ok(_) | Err(_) => Ok(()),
+    }
 }
 
 /// Sends the remote input through the service, which reaches windows opened as administrator and

@@ -7,7 +7,9 @@
 ; - Instala o WebView2 se estiver faltando (Windows 10 antigo).
 ; Gerado por installer/windows/build.sh (que prepara a pasta "staging").
 
-Unicode true
+; 64 bits: o serviço abre as atualizações de dentro de System32, e o Windows desvia programas de 32
+; bits dessa pasta (o instalador não encontrava o próprio arquivo e saía sem instalar nada).
+Target amd64-unicode
 ManifestDPIAware true
 !define APPNAME "BreakDesk"
 !ifndef VERSION
@@ -136,7 +138,6 @@ SectionEnd
 Section ${SERVER_OPT} "Servidor BreakDesk (apenas 1 computador da rede)" SecServer
   ; Fecha a janela do servidor em uso (senão ela fica aberta, parada, e segura os arquivos).
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process -Filter \"Name=$\'cmd.exe$\'\" | Where-Object { $$_.CommandLine -like \"*Iniciar servidor BreakDesk*\" } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"'
-  ; Pelo CIM: o instalador é de 32 bits, e nele o Get-Process não mostra o caminho de programas de 64.
   nsExec::Exec 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like \"$INSTDIR\Servidor\*\" } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }; Start-Sleep -Milliseconds 700"'
   nsExec::Exec 'taskkill /IM breakdesk-relay.exe /F'
   SetOutPath "$INSTDIR\Servidor"

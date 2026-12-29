@@ -52,13 +52,16 @@ Conferir 'a tela de login se registra no servidor' (Esperar 30 { (Get-Content $l
 schtasks /End /TN ProvaLogin | Out-Null
 schtasks /Delete /F /TN ProvaLogin | Out-Null
 
-# Atualização: o instalador comum como SYSTEM, do jeito que o serviço faz, e confere quem volta aberto.
-$instalador = (Get-ChildItem baixado\BreakDesk-Setup-[0-9]*.exe)[0].FullName
+# Atualização: o instalador comum como SYSTEM e na pasta do serviço, do jeito que ele faz, e confere
+# quem volta aberto. A pasta importa: fica em System32, que o Windows esconde de programas de 32 bits.
+New-Item -ItemType Directory -Force "$dados\atualizacao" | Out-Null
+$instalador = (Copy-Item (Get-ChildItem baixado\BreakDesk-Setup-[0-9]*.exe)[0] "$dados\atualizacao" -PassThru).FullName
 $sessao = (Get-Process -Id $PID).SessionId
 schtasks /Create /F /TN ProvaAtualiza /SC ONCE /ST 00:00 /RU SYSTEM /TR "cmd /c echo $sessao >`"$dados\reabrir.json`" & `"$instalador`" /S /UPDATE /SERVICE" | Out-Null
 $antes = Get-Date
 schtasks /Run /TN ProvaAtualiza | Out-Null
 Start-Sleep 5
+Conferir 'a atualização instala' (Esperar 60 { (Get-Item "$pasta\BreakDeskService.exe").CreationTime -gt $antes -or (Get-Item "$pasta\Desinstalar.exe").LastWriteTime -gt $antes })
 Conferir 'a atualização termina' (Esperar 90 { (schtasks /Query /TN ProvaAtualiza /FO CSV | ConvertFrom-Csv).Status -notmatch 'Running|execu' })
 Conferir 'o serviço volta depois dela' (Esperar 20 $servico)
 $app = { Get-CimInstance Win32_Process -Filter "Name='BreakDesk.exe'" }

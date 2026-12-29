@@ -6,7 +6,7 @@ use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use breakdesk_core::ipc::*;
 use breakdesk_core::win::pipe;
 use windows::core::{s, w, BOOL, HSTRING, PCWSTR};
@@ -91,12 +91,23 @@ fn install(conn: &mut File, signature: &str, len: u64, session: u32) -> Result<(
     std::fs::write(&file, &bytes)?;
     store::reopen_in(session)?;
     tracing::info!("instalando a versão {version}");
-    std::process::Command::new(&file)
+    let opened = std::process::Command::new(&file)
         .args(["/S", "/UPDATE", "/SERVICE"])
         .current_dir(&dir)
         .spawn()
-        .context("abrir o instalador")?;
-    Ok(())
+        .context("abrir o instalador")
+        .and_then(|mut p| {
+            // It stops this service in a moment: only one that could not even start ends first.
+            std::thread::sleep(Duration::from_millis(600));
+            match p.try_wait()? {
+                Some(status) => bail!("o instalador fechou sem instalar ({status})"),
+                None => Ok(()),
+            }
+        });
+    if opened.is_err() {
+        store::take_reopen();
+    }
+    opened
 }
 
 fn enable_shutdown_privilege() -> Result<()> {

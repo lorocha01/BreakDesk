@@ -114,3 +114,18 @@ jobs:
             echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions)."; exit 1
           fi
           installer/windows/publicar.sh "$(git log -1 --format=%s)"
+
+  # A versão publicada chega mesmo aos PCs? Uma anterior instalada tem que virar esta.
+  atualizacao:
+    needs: publicar
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        de: ["0.8.0", "0.9.1"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Atualizar pelo aplicativo
+        shell: pwsh
+        run: installer/windows/prova-atualizacao.ps1 -De ${{ matrix.de }} -Para $env:GITHUB_REF_NAME.TrimStart('v')
