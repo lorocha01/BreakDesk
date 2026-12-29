@@ -13,6 +13,7 @@ pub mod host;
 pub mod identity;
 pub mod input;
 pub mod ipc;
+pub mod key_capture;
 pub mod keymap;
 pub mod local_control;
 pub mod protocol;

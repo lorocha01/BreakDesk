@@ -22,8 +22,10 @@ mod windows_only {
     use breakdesk_core::identity::Identity;
     use breakdesk_core::input::{InputCmd, InputHandle};
     use breakdesk_core::ipc::{Comeback, ServiceMsg, Unattended};
-    use breakdesk_core::win::{desktop, pipe, service};
+    use breakdesk_core::win::{desktop, keys, pipe, service};
+    use windows::core::w;
     use windows::Win32::UI::HiDpi::*;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 
     fn wait(what: &str, secs: u64, mut ok: impl FnMut() -> bool) -> bool {
         let end = Instant::now() + Duration::from_secs(secs);
@@ -206,8 +208,45 @@ mod windows_only {
             relay.send(&InputCmd::ReleaseAll)
         });
 
-        // Ctrl+Alt+Del leads to a protected screen.
+        // Keys pressed here while the remote screen is in front.
         let input = InputHandle::spawn();
+        let win = |k: &str| InputCmd::Combo(vec!["MetaLeft".into(), k.into()]);
+        let run_dialog = || unsafe { FindWindowW(w!("#32770"), w!("Run")) }.is_ok();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let out = seen.clone();
+        let capture = keys::start(None, move |code, down| {
+            let mut s = out.lock().unwrap();
+            s.push_str(if down { "+" } else { "-" });
+            s.push_str(code);
+        })
+        .unwrap();
+        let policy = || {
+            std::process::Command::new("reg")
+                .args([
+                    "query",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System",
+                ])
+                .args(["/v", "DisableLockWorkstation"])
+                .output()
+                .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("0x1"))
+        };
+        ok &= wait("Win+L deixa de bloquear quem está acessando", 5, policy);
+        input.send(win("KeyR"));
+        ok &= wait("Win+R vai para a tela remota", 5, || {
+            *seen.lock().unwrap() == "+MetaLeft+KeyR-KeyR-MetaLeft"
+        });
+        std::thread::sleep(Duration::from_secs(2));
+        ok &= wait("e não abre nada neste computador", 1, || !run_dialog());
+        drop(capture);
+        ok &= wait("Win+L volta ao normal ao sair da tela remota", 5, || {
+            !policy()
+        });
+        input.send(win("KeyR"));
+        ok &= wait("Win+R volta a valer aqui", 10, run_dialog);
+        input.send(InputCmd::Combo(vec!["Escape".into()]));
+        ok &= wait("Executar fechado", 5, || !run_dialog());
+
+        // Ctrl+Alt+Del leads to a protected screen.
         let sas = ["ControlLeft", "AltLeft", "Delete"].map(String::from);
         input.send(InputCmd::Combo(sas.to_vec()));
         ok &= wait("Ctrl+Alt+Del abre a tela protegida", 10, locked);
@@ -219,8 +258,8 @@ mod windows_only {
             || !locked(),
         );
 
-        unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.unwrap();
-        ok &= wait("computador bloqueado", 10, locked);
+        input.send(win("KeyL"));
+        ok &= wait("Win+L bloqueia o computador acessado", 10, locked);
         ok &= wait("imagem da tela de bloqueio", 1, || shot("3-bloqueio.bmp"));
         ok &= wait(
             "a tela de bloqueio abre o campo de senha e aceita texto",

@@ -43,6 +43,8 @@ que alguém entra no Windows, então ninguém conseguiria voltar.
 - A chave do computador e os hashes ficam no perfil do SYSTEM
   (`%SystemRoot%\System32\config\systemprofile\AppData\Local\BreakDesk`), que usuários comuns não
   abrem. A desinstalação apaga essa pasta.
+- Win+L na tela remota precisa da política `DisableLockWorkstation` do usuário: vale só enquanto o aplicativo
+  mantém a conexão aberta, e o valor anterior fica gravado para ser desfeito mesmo após uma queda (`win_l.rs`).
 - Ctrl+Alt+Del precisa da política `SoftwareSASGeneration`: o serviço a liga só durante o pedido e
   devolve o valor anterior.
 - **Risco que fica:** um programa malicioso já rodando com o mesmo usuário pode adulterar o próprio

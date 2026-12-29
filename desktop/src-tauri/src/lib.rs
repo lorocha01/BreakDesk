@@ -52,6 +52,9 @@ pub struct AppState {
     sessions: tokio::sync::Mutex<HashMap<String, HostSession>>,
     downloads: Mutex<HashMap<(u32, u32), DlFile>>,
     end_item: Mutex<Option<MenuItem<Wry>>>,
+    /// The keyboard belongs to the remote screen while this is here.
+    #[cfg(windows)]
+    keys: Mutex<Option<breakdesk_core::win::keys::Capture>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -440,6 +443,35 @@ fn open_path(app: AppHandle, path: String) -> CmdResult<()> {
 }
 
 /// Not in PROTOCOL §5 (additive): lets the UI put the device ID/status in the tray tooltip.
+/// Sends the whole keyboard, Windows shortcuts included, to the remote screen (`keys://key`).
+/// Not async, on purpose: turning on and off must happen in the order it was asked.
+#[tauri::command]
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn keys_capture(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    on: bool,
+) -> CmdResult<()> {
+    #[cfg(windows)]
+    {
+        let mut keys = state.keys.lock();
+        *keys = None;
+        if on {
+            let hwnd = window.hwnd().map_err(err)?.0 as isize;
+            let send = move |code: &str, down: bool| {
+                let _ = window.emit_to(
+                    window.label(),
+                    "keys://key",
+                    json!({"code": code, "down": down}),
+                );
+            };
+            let capture = breakdesk_core::win::keys::start(Some(hwnd), send).map_err(err)?;
+            *keys = Some(capture);
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn tray_update(app: AppHandle, tooltip: String) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -813,6 +845,8 @@ pub fn run() {
                 sessions: tokio::sync::Mutex::new(HashMap::new()),
                 downloads: Mutex::new(HashMap::new()),
                 end_item: Mutex::new(None),
+                #[cfg(windows)]
+                keys: Mutex::new(None),
             };
             apply_access(&state, &settings);
             app.manage(state);
@@ -858,6 +892,7 @@ pub fn run() {
             audit_local_list,
             open_path,
             tray_update,
+            keys_capture,
             host_start,
             host_signal,
             host_send_chat,

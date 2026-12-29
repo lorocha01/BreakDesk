@@ -391,6 +391,7 @@ class Controller {
         controls: null,
         zoom: 'fit',
         loginScreen: false,
+        remoteKeys: true,
       },
     });
     rememberRecent({ deviceId: p.peer.deviceId, name: p.peer.name, os: p.peer.os });

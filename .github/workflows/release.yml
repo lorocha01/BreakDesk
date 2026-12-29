@@ -32,7 +32,14 @@ jobs:
         with:
           node-version: 22
       - name: Ferramentas
-        run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis nasm unzip
+        # O espelho de pacotes às vezes para de responder: desiste e tenta de novo.
+        timeout-minutes: 12
+        run: |
+          for i in 1 2 3; do
+            sudo timeout -k 5 200 sh -c 'apt-get update && apt-get install -y mingw-w64 nsis nasm unzip' && exit 0
+            sudo dpkg --configure -a || true
+          done
+          exit 1
       - run: npm ci
         working-directory: desktop
       - run: npm ci

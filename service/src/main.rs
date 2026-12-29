@@ -21,6 +21,8 @@ mod scm;
 mod session;
 #[cfg(windows)]
 mod store;
+#[cfg(windows)]
+mod win_l;
 
 #[cfg(windows)]
 fn main() {

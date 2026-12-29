@@ -12,7 +12,7 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::session::{self, Child, Job};
-use crate::{control, login, store};
+use crate::{control, login, store, win_l};
 
 const NAME: &str = "BreakDesk";
 const TICK: Duration = Duration::from_secs(1);
@@ -148,6 +148,7 @@ fn serve() -> Result<()> {
             process_id: None,
         })
     };
+    win_l::recover();
     control::listen()?;
     let mut supervisor = Supervisor::new()?;
     set(ServiceState::Running)?;
@@ -156,6 +157,7 @@ fn serve() -> Result<()> {
         supervisor.tick();
     }
     tracing::info!("serviço parado");
+    win_l::restore_all();
     drop(supervisor);
     set(ServiceState::Stopped)?;
     Ok(())
@@ -240,6 +242,7 @@ impl Supervisor {
         self.running
             .retain(|id, r| sessions.iter().any(|s| s.id == *id) || r.child.running());
         self.open_apps();
+        win_l::restore();
     }
 
     fn apply(&mut self, id: u32, role: Option<Role>) {

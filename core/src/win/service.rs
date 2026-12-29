@@ -40,6 +40,20 @@ pub fn call(msg: ServiceMsg) -> Result<ServiceReply> {
     call_with(&msg, &[])
 }
 
+/// Win+L reaches the remote computer, and not this one, until this is dropped. If the app dies,
+/// the connection closes and the service puts everything back.
+pub struct WinLHeld(#[allow(dead_code)] File);
+
+pub fn hold_win_l() -> Result<WinLHeld> {
+    let mut p = pipe::connect(SERVICE_PIPE, true)?;
+    write_msg(&mut p, &ServiceMsg::HoldWinL)?;
+    let r: ServiceReply = read_msg(&mut p)?;
+    if let Some(e) = r.error {
+        bail!(e);
+    }
+    Ok(WinLHeld(p))
+}
+
 /// Installs a published version without asking for administrator rights: the service checks the
 /// signature again by itself.
 pub fn update(installer: &[u8], signature: &str) -> Result<()> {

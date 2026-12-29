@@ -6,6 +6,9 @@ import type { DeviceInfo, DownloadSink, HostApi, Identity, Platform, DiscoveredS
 
 let identityCache: Identity | null = null;
 
+let onKey: ((code: string, down: boolean) => void) | null = null;
+let keysReady: Promise<unknown> | null = null;
+
 class TauriSink implements DownloadSink {
   constructor(
     private id: number,
@@ -73,6 +76,19 @@ export const tauriPlatform: Platform = {
     return new TauriSink(id, fileIndex, finalPath);
   },
   abortDownload: (id) => invoke('dl_abort', { id }),
+  captureKeys(cb) {
+    onKey = cb;
+    let on = true;
+    const set = (v: boolean) => invoke('keys_capture', { on: v }).catch((e) => this.log?.('warn', `teclado: ${String(e)}`));
+    // Só captura depois de haver quem receba as teclas.
+    keysReady ??= listen<{ code: string; down: boolean }>('keys://key', (e) => onKey?.(e.payload.code, e.payload.down));
+    void keysReady.then(() => on && set(true));
+    return () => {
+      on = false;
+      if (onKey === cb) onKey = null;
+      void set(false);
+    };
+  },
   async setFullscreen(on) {
     await getCurrentWindow().setFullscreen(on);
   },

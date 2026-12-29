@@ -16,7 +16,7 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Shutdown::*;
 
-use crate::{session, store, update};
+use crate::{session, store, update, win_l};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_INSTALLER: u64 = 512 << 20;
@@ -49,6 +49,7 @@ fn serve(mut conn: File) -> Result<()> {
         is_server: store::server_script().is_some(),
         ..Default::default()
     };
+    let mut held = None;
     let r = match msg {
         ServiceMsg::Status => Ok(()),
         ServiceMsg::Configure(u) => store::save_unattended(&u),
@@ -62,6 +63,7 @@ fn serve(mut conn: File) -> Result<()> {
             store::forget_comeback();
             Ok(())
         }
+        ServiceMsg::HoldWinL => win_l::hold(peer.session).map(|h| held = Some(h)),
         ServiceMsg::Update { signature, len } => install(&mut conn, &signature, len, peer.session),
     };
     if let Err(e) = r {
@@ -69,6 +71,10 @@ fn serve(mut conn: File) -> Result<()> {
         reply.error = Some(format!("{e:#}"));
     }
     write_msg(&mut conn, &reply)?;
+    if held.is_some() {
+        // Until the other side closes the connection, or dies.
+        let _ = conn.read(&mut [0]);
+    }
     Ok(())
 }
 

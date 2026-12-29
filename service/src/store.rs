@@ -47,6 +47,7 @@ fn remove(name: &str) {
 const UNATTENDED: &str = "computador.json";
 const COMEBACK: &str = "retorno.json";
 const REOPEN: &str = "reabrir.json";
+const WIN_L: &str = "win-l.json";
 
 pub fn unattended() -> Option<Unattended> {
     read(UNATTENDED)
@@ -72,6 +73,18 @@ pub fn save_comeback(c: Comeback) -> Result<()> {
 }
 pub fn forget_comeback() {
     remove(COMEBACK);
+}
+
+/// Policies to put back (see `win_l`).
+pub fn win_l<T: DeserializeOwned>() -> Option<T> {
+    read(WIN_L)
+}
+pub fn save_win_l<T: Serialize>(all: &[T]) -> Result<()> {
+    if all.is_empty() {
+        remove(WIN_L);
+        return Ok(());
+    }
+    write(WIN_L, &all)
 }
 
 /// After an update: session whose programs must be opened again.

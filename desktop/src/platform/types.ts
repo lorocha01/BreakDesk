@@ -104,5 +104,10 @@ export interface Platform {
   setAutostart(on: boolean): Promise<void>;
   checkUpdate(): Promise<UpdateInfo>;
   notify(title: string, body: string): void;
+  /**
+   * Enquanto ligado, o teclado inteiro (Win+R, Alt+Tab...) vem para cá em vez de agir neste computador.
+   * Devolve a função que desliga. Só no Windows; nos outros, as teclas chegam pela página.
+   */
+  captureKeys?(onKey: (code: string, down: boolean) => void): () => void;
   host: HostApi | null;
 }

@@ -131,6 +131,8 @@ export interface ViewerState {
   zoom: 'fit' | 'actual';
   /** O computador remoto está na tela de login do Windows. */
   loginScreen: boolean;
+  /** Os atalhos do Windows (Win+R, Alt+Tab...) vão para o computador remoto. */
+  remoteKeys: boolean;
 }
 
 /** Reconexão combinada: o computador remoto reiniciou, ou alguém entrou no Windows. */

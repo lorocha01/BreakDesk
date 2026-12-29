@@ -19,6 +19,13 @@ import { platform } from './platform';
 window.addEventListener('error', (e) => platform.log?.('error', `js: ${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => platform.log?.('error', `promise: ${String(e.reason)}`));
 
+// Atalhos do navegador embutido: recarregar a página derrubaria a sessão.
+if (isTauri) {
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F5' || (e.ctrlKey && !e.altKey && ['r', 'p', 'g', 'j', 'u'].includes(e.key.toLowerCase()))) e.preventDefault();
+  });
+}
+
 /** Janelas auxiliares carregam a mesma página; o rótulo (ou o hash) diz qual é cada uma. */
 function windowLabel(): string {
   const hash = /^#\/(indicator|request)/.exec(location.hash)?.[1];

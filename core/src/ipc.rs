@@ -92,6 +92,8 @@ pub enum ServiceMsg {
     Restart(Comeback),
     Comeback,
     ForgetComeback,
+    /// Win+L does not lock the computer of whoever asks while the connection stays open.
+    HoldWinL,
     /// Followed by `len` bytes: a published installer and its signature.
     Update {
         signature: String,

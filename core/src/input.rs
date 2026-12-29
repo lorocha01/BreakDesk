@@ -89,7 +89,24 @@ fn run(rx: mpsc::Receiver<InputCmd>) {
     let mut local = Injector::default();
     #[cfg(windows)]
     let mut relay = crate::win::service::InputRelay::default();
+    let mut win_l = WinL::default();
     while let Ok(cmd) = rx.recv() {
+        let lock = win_l.pressed(&cmd);
+        #[cfg(windows)]
+        if lock {
+            for c in [cmd, InputCmd::ReleaseAll] {
+                if crate::win::desktop::follows() || !relay.send(&c) {
+                    local.handle(c);
+                }
+            }
+            // The keys go up before the desktop changes, or Windows would find them stuck later.
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            if let Err(e) = unsafe { windows::Win32::System::Shutdown::LockWorkStation() } {
+                tracing::warn!("Win+L: {e}");
+            }
+            continue;
+        }
+        let _ = lock;
         #[cfg(windows)]
         {
             if secure_attention(&cmd) {
@@ -103,6 +120,29 @@ fn run(rx: mpsc::Receiver<InputCmd>) {
             }
         }
         local.handle(cmd);
+    }
+}
+
+/// Windows ignores a simulated Win+L: recognizes it here to lock the computer by other means.
+#[derive(Default)]
+struct WinL {
+    win: bool,
+}
+
+impl WinL {
+    fn pressed(&mut self, cmd: &InputCmd) -> bool {
+        match cmd {
+            InputCmd::Key { code, down, .. } if code.starts_with("Meta") => self.win = *down,
+            InputCmd::Key { code, down, .. } if code == "KeyL" && *down => {
+                return std::mem::take(&mut self.win);
+            }
+            InputCmd::ReleaseAll => self.win = false,
+            InputCmd::Combo(c) => {
+                return c.len() == 2 && c[0].starts_with("Meta") && c[1] == "KeyL";
+            }
+            _ => {}
+        }
+        false
     }
 }
 
@@ -484,6 +524,30 @@ mod tests {
         assert_eq!(to_desktop(0.5, 0.5, &m), (-960, 540));
         assert_eq!(to_desktop(7.0, -3.0, &m), (-1, 0));
         assert_eq!(to_desktop(f64::NAN, 0.0, &m), (-1920, 0));
+    }
+
+    #[test]
+    fn recognizes_win_l() {
+        let key = |code: &str, down| InputCmd::Key {
+            code: code.into(),
+            key: String::new(),
+            down,
+        };
+        let combo = |c: &[&str]| InputCmd::Combo(c.iter().map(|s| s.to_string()).collect());
+        let mut w = WinL::default();
+        assert!(!w.pressed(&key("KeyL", true)));
+        assert!(!w.pressed(&key("MetaLeft", true)));
+        assert!(w.pressed(&key("KeyL", true)));
+        // Holding the keys does not lock again and again.
+        assert!(!w.pressed(&key("KeyL", true)));
+        w.pressed(&key("MetaRight", true));
+        w.pressed(&key("MetaRight", false));
+        assert!(!w.pressed(&key("KeyL", true)));
+        w.pressed(&key("MetaLeft", true));
+        w.pressed(&InputCmd::ReleaseAll);
+        assert!(!w.pressed(&key("KeyL", true)));
+        assert!(w.pressed(&combo(&["MetaLeft", "KeyL"])));
+        assert!(!w.pressed(&combo(&["MetaLeft", "KeyR"])));
     }
 
     #[test]

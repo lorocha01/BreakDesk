@@ -78,6 +78,11 @@
   Windows não aplica o bloqueio enquanto a janela ativa é de um programa executado como administrador.
 - Reinício remoto, telas protegidas e atualização pelo serviço do Windows: ver `SERVICO.md`. O reinício
   exige a permissão de controle, avisa na tela e vai para a auditoria local.
+- Teclado na tela remota (Windows): com a tela remota em foco, o teclado inteiro vai para o outro computador,
+  inclusive Win+R e Alt+Tab. Win+L só deixa de bloquear este computador por uma política do Windows
+  (`DisableLockWorkstation`), que o serviço liga nesse momento e desfaz ao sair da tela remota, depois de 45 s sem
+  uso (o bloqueio automático continua valendo), se o aplicativo fechar ou cair e na próxima vez que o serviço
+  abrir. Quem já tinha a política definida continua com ela. Ctrl+Alt+Del sempre fica neste computador.
 - Resolução do monitor remoto: exige a permissão de controle, não é gravada no Windows e volta à do
   usuário no fim da sessão. Cada troca vai para a auditoria local.
 - Métricas de qualidade só são aceitas do viewer da própria sessão ativa e com intervalo mínimo

@@ -243,6 +243,14 @@ async function run() {
     check(/^[1-9]\d{8}$/.test(ownId), `viewer registered with id ${ownId}`);
     await page.waitForSelector('[data-testid=connection-status][data-state=online]', { timeout: 15000 });
     check(true, 'signaling online');
+    // A captura de verdade só existe no Windows (service/examples/prova.rs): aqui, só a tela.
+    await page.evaluate(async () => {
+      const { platform } = await import('/src/platform/index.ts');
+      platform.captureKeys = (cb) => {
+        const cap = (window.__cap = { cb, on: true });
+        return () => (cap.on = false);
+      };
+    });
 
     await page.fill('[data-testid=remote-id-input]', hostId);
     await page.click('[data-testid=connect-button]');
@@ -289,6 +297,25 @@ async function run() {
       check(rec.some((m) => m.t === 'kd' && m.code === 'KeyA') && rec.some((m) => m.t === 'ku' && m.code === 'KeyA'), 'key down/up');
       check(rec.some((m) => m.t === 'kd' && m.code === 'ControlLeft'), 'modifier keys');
       check(rec.some((m) => m.t === 'wh' && m.dy > 0), 'wheel');
+
+      // atalhos do Windows: a captura (simulada) manda a tecla ao host e segue o foco da tela
+      const cap = await page.evaluate(() => window.__cap && window.__cap.on);
+      check(cap === true, 'windows shortcuts captured while the remote screen has the focus');
+      await page.evaluate(() => {
+        for (const [c, d] of [['MetaLeft', true], ['KeyR', true], ['KeyR', false], ['MetaLeft', false]]) window.__cap.cb(c, d);
+      });
+      await page.click('[data-testid=stats-button]');
+      await page.waitForTimeout(150);
+      await page.keyboard.press('Control+KeyR');
+      await page.click('[data-testid=stats-button]');
+      await page.waitForTimeout(200);
+      const keysSeen = (await hostPage.evaluate(() => window.__host.received)).filter((m) => m.t === 'kd' || m.t === 'ku').map((m) => m.t + m.code).join(' ');
+      check(keysSeen.includes('kdMetaLeft kdKeyR kuKeyR kuMetaLeft'), 'Win+R reaches the host');
+      check(keysSeen.endsWith('kdControlLeft kdKeyR kuKeyR kuControlLeft'), 'Ctrl+R reaches the host right after using the toolbar');
+      await page.click('[data-testid=chat-button]');
+      await page.waitForTimeout(200);
+      check((await page.evaluate(() => window.__cap.on)) === false, 'typing in the chat gives the keyboard back');
+      await page.click('[data-testid=chat-button]');
       check(rec.some((m) => m.t === 'viewport' && m.w > 0), 'viewport reported');
       check(rec.some((m) => m.t === 'quality'), 'quality sent after hello');
 

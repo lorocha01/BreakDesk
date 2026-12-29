@@ -90,6 +90,16 @@ export function SessionView() {
     return () => window.removeEventListener('mousemove', onMove);
   }, [fs]);
 
+  /** Depois de um clique na barra, o teclado volta para a tela remota (menos com um menu aberto). */
+  const refocus = (e: MouseEvent) => {
+    if (!e.detail || !(e.target as Element).closest?.('.session-bar')) return;
+    setTimeout(() => {
+      const el = document.activeElement;
+      if (document.querySelector('.session-bar .popover, .modal') || (el && el !== document.body && el.tagName !== 'BUTTON')) return;
+      document.querySelector<HTMLElement>('[data-testid=remote-stage]')?.focus();
+    });
+  };
+
   const scheduleHide = () => {
     if (!fs) return;
     if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -97,7 +107,7 @@ export function SessionView() {
   };
 
   return (
-    <div className={`session${fs ? ' fullscreen' : ''}${barVisible ? '' : ' bar-hidden'}`} data-testid="session-view">
+    <div className={`session${fs ? ' fullscreen' : ''}${barVisible ? '' : ' bar-hidden'}`} data-testid="session-view" onClick={(e) => refocus(e.nativeEvent)}>
       <SessionBar
         viewer={viewer}
         panel={panel}
@@ -451,6 +461,28 @@ function KeysMenu({ viewer, disabled }: { viewer: ViewerState; disabled: boolean
       <ToolButton icon={<Keyboard />} label={t.session.keys} onClick={() => setOpen(!open)} active={open} disabled={disabled} testId="keys-button" />
       {open && (
         <div className="popover" style={{ left: 0, top: 46, width: 290 }}>
+          {platform.captureKeys && /windows/i.test(controller.osName) && (
+            <>
+              <button
+                className={`menu-item${viewer.remoteKeys ? ' selected' : ''}`}
+                role="menuitemcheckbox"
+                aria-checked={viewer.remoteKeys}
+                onClick={() => {
+                  patchViewer({ remoteKeys: !viewer.remoteKeys });
+                  setOpen(false);
+                }}
+                data-testid="remote-keys"
+              >
+                <Keyboard />
+                <span>
+                  {t.session.keysRemote}
+                  <small>{t.session.keysRemoteHint}</small>
+                </span>
+                {viewer.remoteKeys && <Check className="menu-meta" />}
+              </button>
+              <div className="menu-sep" />
+            </>
+          )}
           <div className="menu-label">{t.session.keysTitle}</div>
           {COMBOS.map((c) => (
             <button
@@ -715,6 +747,23 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
     return () => window.removeEventListener('blur', releaseAll);
   }, [releaseAll]);
 
+  // A sessão começou: o teclado já é da tela remota, sem precisar clicar nela.
+  useEffect(() => {
+    if (canInput && hasFrame && document.activeElement === document.body) stageRef.current?.focus();
+  }, [canInput, hasFrame]);
+
+  const key = (code: string, down: boolean, name = '') => {
+    if (down) pressed.current.add(code);
+    else pressed.current.delete(code);
+    controller.viewer?.sendInput({ t: down ? 'kd' : 'ku', code, key: name });
+  };
+
+  // Atalhos que o Windows usaria neste computador (Win+R, Alt+Tab, Win+L...).
+  const remoteKeys = viewer.remoteKeys && focused && canInput && hasFrame;
+  useEffect(() => {
+    if (remoteKeys) return platform.captureKeys?.(key);
+  }, [remoteKeys]);
+
   const s = viewer.stats;
   const overlay = (() => {
     if (viewer.status === 'auth') return <AuthOverlay viewer={viewer} />;
@@ -767,14 +816,12 @@ function Stage({ viewer, showStats }: { viewer: ViewerState; showStats: boolean 
       onKeyDown={(e) => {
         if (!canInput) return;
         e.preventDefault();
-        pressed.current.add(e.code);
-        send?.sendInput({ t: 'kd', code: e.code, key: e.key });
+        key(e.code, true, e.key);
       }}
       onKeyUp={(e) => {
         if (!canInput) return;
         e.preventDefault();
-        pressed.current.delete(e.code);
-        send?.sendInput({ t: 'ku', code: e.code, key: e.key });
+        key(e.code, false, e.key);
       }}
     >
       <video
