@@ -21,9 +21,11 @@ jobs:
           $i = (Get-ChildItem baixado\BreakDesk-Setup-SERVIDOR-*.exe)[0].FullName
           $p = Start-Process $i -ArgumentList '/S' -Wait -PassThru; "instalador $($p.ExitCode)"
           Get-ChildItem "$env:ProgramFiles\BreakDesk" | Format-Table Name,Length
-          $p = Start-Process "$env:ProgramFiles\BreakDesk\BreakDeskService.exe" -ArgumentList install -Wait -PassThru
-          "install {0:X8}" -f $p.ExitCode
-          $l = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk\servico.log"
-          if (Test-Path $l) { Get-Content $l }
-          sc.exe qc BreakDesk; sc.exe query BreakDesk
+          $e = "$env:ProgramFiles\BreakDesk\BreakDeskService.exe"
+          foreach ($a in 'nada','stop','install') { $p = Start-Process $e -ArgumentList $a -Wait -PassThru; "$a {0:X8}" -f $p.ExitCode }
+          Copy-Item baixado\prova.exe "$env:ProgramFiles\BreakDesk\prova.exe"
+          $p = Start-Process "$env:ProgramFiles\BreakDesk\prova.exe" -Wait -PassThru -NoNewWindow; "prova {0:X8}" -f $p.ExitCode
+          $p = Start-Process "$env:ProgramFiles\BreakDesk\BreakDesk.exe" -PassThru; Start-Sleep 8; "app saiu: $($p.HasExited) {0:X8}" -f $p.ExitCode
+          Start-Sleep 5
+          Get-WinEvent -LogName Application -MaxEvents 40 | Where-Object Id -in 1000,1001 | ForEach-Object { $_.Message; '-----' }
           exit 0
