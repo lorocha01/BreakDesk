@@ -1,0 +1,60 @@
+# Temporário: repete a atualização 0.8.0 -> versão publicada, do jeito que o usuário faz.
+name: experimento
+on:
+  push:
+    branches: ["**"]
+    paths: [".github/workflows/experimento.yml"]
+permissions:
+  contents: read
+jobs:
+  atualiza:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tipo: ["BreakDesk-Setup-0.8.0.exe", "BreakDesk-Setup-SERVIDOR-0.8.0.exe"]
+    steps:
+      - shell: pwsh
+        run: |
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 break-desk.duckdns.org"
+          curl.exe -sSL -o antiga.exe "https://github.com/lorocha01/BreakDesk/releases/download/v0.8.0/${{ matrix.tipo }}"
+          Start-Process .\antiga.exe -ArgumentList '/S' -Wait
+          Get-Service BreakDesk
+          npm init -y | Out-Null; npm i playwright-core 2>&1 | Select-Object -Last 1
+          @'
+          const { chromium } = require('playwright-core');
+          (async () => {
+            let b; for (let i = 0; i < 40 && !b; i++) { b = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => null); if (!b) await new Promise(r => setTimeout(r, 1000)); }
+            const pages = b.contexts().flatMap(c => c.pages()); console.log('paginas', pages.map(p => p.url()));
+            let p; for (const x of pages) if (await x.locator('[data-testid=own-id], .sidebar, nav').count()) p ??= x; p ??= pages[0];
+            const btn = p.locator('[data-testid=update-install]').first();
+            await btn.waitFor({ timeout: 240000 }); console.log('pronta:', await p.locator('[data-testid=update-bar]').first().innerText());
+            await btn.click(); const t0 = Date.now(); console.log('clicou', new Date().toISOString());
+            let last = '';
+            while (Date.now() - t0 < 230000) {
+              const s = await p.locator('[data-testid=update-bar]').first().innerText({ timeout: 2000 }).catch(e => 'SEM APP: ' + String(e).split('\n')[0]);
+              if (s !== last) console.log(((Date.now() - t0) / 1000).toFixed(1), JSON.stringify(s)); last = s;
+              if (s.startsWith('SEM APP')) break; await new Promise(r => setTimeout(r, 500));
+            }
+            process.exit(0);
+          })().catch(e => { console.log('ERRO', e); process.exit(1); });
+          '@ | Set-Content clica.js
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          Start-Process "$env:ProgramFiles\BreakDesk\BreakDesk.exe"
+          node clica.js
+          for ($i = 0; $i -lt 12; $i++) {
+            Get-Date -Format 'HH:mm:ss'
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*BreakDesk*' -or $_.ExecutablePath -like '*atualizacao*' } | ForEach-Object { "  $($_.ProcessId) pai=$($_.ParentProcessId) sessao=$($_.SessionId) $($_.CommandLine)" }
+            Start-Sleep 5
+          }
+          (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BreakDesk').DisplayVersion
+          Get-Service BreakDesk
+      - if: always()
+        shell: pwsh
+        run: |
+          $d = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk"
+          Get-ChildItem $d -Recurse | ForEach-Object { "$($_.FullName) $($_.Length)" }
+          '--- servico'; Get-Content "$d\servico.log" -Tail 60
+          '--- app'; Get-Content "$env:APPDATA\br.com.breakdesk.app\breakdesk.log" -Tail 60
+          '--- eventos'; Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue | Where-Object Message -match 'BreakDesk' | ForEach-Object { "$($_.TimeCreated) $($_.Message)" }
