@@ -21,32 +21,23 @@ jobs:
           curl.exe -sSL -o antiga.exe "https://github.com/lorocha01/BreakDesk/releases/download/v0.8.0/${{ matrix.tipo }}"
           Start-Process .\antiga.exe -ArgumentList '/S' -Wait
           Get-Service BreakDesk
-          npm init -y | Out-Null; npm i playwright-core 2>&1 | Select-Object -Last 1
-          @'
-          const { chromium } = require('playwright-core');
-          (async () => {
-            let b; for (let i = 0; i < 40 && !b; i++) { b = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => null); if (!b) await new Promise(r => setTimeout(r, 1000)); }
-            const pages = b.contexts().flatMap(c => c.pages()); console.log('paginas', pages.map(p => p.url()));
-            let p; for (const x of pages) if (await x.locator('[data-testid=own-id], .sidebar, nav').count()) p ??= x; p ??= pages[0];
-            const btn = p.locator('[data-testid=update-install]').first();
-            await btn.waitFor({ timeout: 240000 }); console.log('pronta:', await p.locator('[data-testid=update-bar]').first().innerText());
-            await btn.click(); const t0 = Date.now(); console.log('clicou', new Date().toISOString());
-            let last = '';
-            while (Date.now() - t0 < 230000) {
-              const s = await p.locator('[data-testid=update-bar]').first().innerText({ timeout: 2000 }).catch(e => 'SEM APP: ' + String(e).split('\n')[0]);
-              if (s !== last) console.log(((Date.now() - t0) / 1000).toFixed(1), JSON.stringify(s)); last = s;
-              if (s.startsWith('SEM APP')) break; await new Promise(r => setTimeout(r, 500));
-            }
-            process.exit(0);
-          })().catch(e => { console.log('ERRO', e); process.exit(1); });
-          '@ | Set-Content clica.js
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
           Start-Process "$env:ProgramFiles\BreakDesk\BreakDesk.exe"
-          node clica.js
-          for ($i = 0; $i -lt 12; $i++) {
-            Get-Date -Format 'HH:mm:ss'
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*BreakDesk*' -or $_.ExecutablePath -like '*atualizacao*' } | ForEach-Object { "  $($_.ProcessId) pai=$($_.ParentProcessId) sessao=$($_.SessionId) $($_.CommandLine)" }
-            Start-Sleep 5
+          function Textos {
+            $w = $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'BreakDesk' } | Select-Object -First 1
+            if (-not $w) { return @() }
+            $w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+          }
+          $botao = $null
+          for ($i = 0; $i -lt 60 -and -not $botao; $i++) { Start-Sleep 2; $todos = Textos; $botao = $todos | Where-Object { $_.Current.Name -eq 'Atualizar agora' } | Select-Object -First 1 }
+          if (-not $botao) { 'SEM BOTAO'; $todos | ForEach-Object { $_.Current.Name } | Select-Object -First 80; exit 1 }
+          $botao.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "clicou $(Get-Date -Format HH:mm:ss)"
+          $log = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk\servico.log"
+          for ($i = 0; $i -lt 30; $i++) {
+            $p = (Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*BreakDesk*' -or $_.ExecutablePath -like '*atualizacao*' -or $_.ExecutablePath -like '*Servidor*' } | ForEach-Object { "$($_.Name):$($_.ProcessId)/pai$($_.ParentProcessId)/s$($_.SessionId)" }) -join ' '
+            $u = (Textos | ForEach-Object { try { $_.Current.Name } catch {} } | Where-Object { $_ -match 'Atualiz|instal' } | Select-Object -Unique) -join ' | '
+            "$(Get-Date -Format HH:mm:ss) $p [$u]"; Start-Sleep 2
           }
           (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BreakDesk').DisplayVersion
           Get-Service BreakDesk
