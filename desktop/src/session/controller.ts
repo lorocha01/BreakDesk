@@ -1,5 +1,6 @@
 // App controller: boot, device registration/auth, signaling dispatch, outgoing sessions.
 import { startAutoUpdate } from './updater';
+import { startUsageNotice } from './usageNotice';
 import { Api, ApiError } from '../net/api';
 import { Signaling, wsUrlFrom } from '../net/signaling';
 import { DEFAULT_SERVER_URL, isPublicServer } from '../net/protocol';
@@ -157,6 +158,7 @@ class Controller {
     setApp({ booted: true });
     void this.bootNetwork(settings.serverUrl);
     startAutoUpdate();
+    startUsageNotice();
   }
 
   private async bootNetwork(_serverUrl: string) {

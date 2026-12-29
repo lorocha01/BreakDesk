@@ -1,4 +1,4 @@
-import type { LocalAuditRow, Monitor, Permissions, Settings } from '../net/protocol';
+import type { LocalAuditRow, Monitor, Permissions, Settings, UsageReport } from '../net/protocol';
 
 export interface Identity {
   publicKey: string;
@@ -114,5 +114,12 @@ export interface Platform {
   captureKeys?(onKey: (code: string, down: boolean) => void): () => void;
   /** A janela está fechada na bandeja. */
   isHidden?(): Promise<boolean>;
+  /** Tempo de uso deste computador (precisa do serviço do Windows). */
+  usage?: {
+    /** null: o serviço não está instalado. */
+    tracking(): Promise<boolean | null>;
+    report(until?: string): Promise<UsageReport>;
+    track(on: boolean): Promise<void>;
+  };
   host: HostApi | null;
 }

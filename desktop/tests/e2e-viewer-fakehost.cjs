@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const { answerUsage, usageScenario } = require('./usage-scenario.cjs');
 
 const APP = 'http://localhost:1420';
 const SERVER = process.env.SERVER || 'http://localhost:8090';
@@ -15,7 +16,8 @@ function log(...a) {
 async function fakeHost(page, server, opts) {
   await page.goto(`${APP}/favicon.png`);
   return page.evaluate(
-    async ({ server, opts }) => {
+    async ({ server, opts, usageSource }) => {
+      const answerUsage = new Function(`return ${usageSource}`)();
       const { newKeypair, signEd25519, verifyEd25519 } = await import('/src/platform/crypto.ts');
       const { bytesToB64 } = await import('/src/lib/b64.ts');
       const kp = await newKeypair();
@@ -134,6 +136,10 @@ async function fakeHost(page, server, opts) {
           }
           if (m.t === 'quality') H.quality = m;
           if (m.t === 'viewport') H.viewport = m;
+          if (m.t === 'usage' || m.t === 'track_usage') {
+            const answer = answerUsage(m, opts);
+            if (answer) control.send(JSON.stringify(answer));
+          }
           if (m.t === 'restart') {
             // Como o computador de verdade: entrega o bilhete, some e volta aceitando só ele.
             opts.password = 'bilhete-de-volta';
@@ -209,7 +215,7 @@ async function fakeHost(page, server, opts) {
       await new Promise((r) => (ws.onopen = r));
       return reg.deviceId;
     },
-    { server, opts },
+    { server, opts, usageSource: answerUsage.toString() },
   );
 }
 
@@ -385,9 +391,13 @@ async function run() {
     }
   };
 
-  const only = process.env.SCENARIOS?.split(',') ?? ['attended', 'password', 'restart', 'wall'];
+  const only = process.env.SCENARIOS?.split(',') ?? ['attended', 'password', 'restart', 'wall', 'usage'];
   if (only.includes('wall')) await wallScenario(browser, check);
-  for (const scenario of only.filter((s) => s !== 'wall')) {
+  if (only.includes('usage')) {
+    log('=== scenario usage');
+    await usageScenario(browser, check, { fakeHost, server: SERVER, out: OUT });
+  }
+  for (const scenario of only.filter((s) => s !== 'wall' && s !== 'usage')) {
     log('=== scenario', scenario);
     const hostCtx = await browser.newContext();
     const hostPage = await hostCtx.newPage();

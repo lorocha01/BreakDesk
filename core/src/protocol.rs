@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::usage::UsageReport;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Permissions {
     pub input: bool,
@@ -189,6 +191,16 @@ pub enum ControlIn {
     /// Restarts the host; it answers `comeback` and the viewer connects again by itself.
     #[serde(rename = "restart")]
     Restart,
+    /// Asks for the time of use; the host answers `usage`. Only for whoever proved the permanent
+    /// password.
+    #[serde(rename = "usage")]
+    Usage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<String>,
+    },
+    /// Starts or stops recording it; answered with `usage` too.
+    #[serde(rename = "track_usage")]
+    TrackUsage { on: bool },
     #[serde(rename = "ping")]
     Ping {
         id: serde_json::Value,
@@ -284,6 +296,15 @@ pub enum ControlOut {
     Comeback {
         ticket: String,
         after: ComebackAfter,
+    },
+    #[serde(rename = "usage")]
+    Usage {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        report: Option<UsageReport>,
+        /// `"password"` (this session was not opened with the permanent password) or
+        /// `"unavailable"`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     #[serde(rename = "perm")]
     Perm { permissions: Permissions },

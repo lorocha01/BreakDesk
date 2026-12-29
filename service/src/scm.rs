@@ -12,7 +12,7 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::session::{self, Child, Job};
-use crate::{control, login, store, win_l};
+use crate::{control, login, store, usage, win_l};
 
 const NAME: &str = "BreakDesk";
 const TICK: Duration = Duration::from_secs(1);
@@ -151,10 +151,12 @@ fn serve() -> Result<()> {
     win_l::recover();
     control::listen()?;
     let mut supervisor = Supervisor::new()?;
+    let mut power = usage::Power::default();
     set(ServiceState::Running)?;
     tracing::info!("serviço {} iniciado", env!("CARGO_PKG_VERSION"));
     while let Err(mpsc::RecvTimeoutError::Timeout) = stop.recv_timeout(TICK) {
         supervisor.tick();
+        power.tick();
     }
     tracing::info!("serviço parado");
     win_l::restore_all();

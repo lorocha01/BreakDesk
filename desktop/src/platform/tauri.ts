@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { defaultSettings, type LocalAuditRow, type Monitor, type Settings } from '../net/protocol';
+import { defaultSettings, type LocalAuditRow, type Monitor, type Settings, type UsageReport } from '../net/protocol';
 import type { DeviceInfo, DownloadSink, HostApi, Identity, Platform, DiscoveredServer } from './types';
 
 let identityCache: Identity | null = null;
@@ -76,6 +76,11 @@ export const tauriPlatform: Platform = {
     return new TauriSink(id, fileIndex, finalPath);
   },
   abortDownload: (id) => invoke('dl_abort', { id }),
+  usage: {
+    tracking: () => invoke<boolean | null>('usage_tracking'),
+    report: (until?: string) => invoke<UsageReport>('usage_report', { until }),
+    track: (on: boolean) => invoke<void>('usage_track', { on }),
+  },
   isHidden: async () => !(await getCurrentWindow().isVisible()),
   captureKeys(cb) {
     onKey = cb;

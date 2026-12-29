@@ -176,6 +176,10 @@ pub(crate) struct Inner {
     authorized: AtomicBool,
     /// Authorized by the owner on screen: survives a peer re-creation (viewer reload).
     approved_by_click: AtomicBool,
+    /// The permanent password was proved: the time of use of this computer may be seen.
+    sees_usage: AtomicBool,
+    /// Already in the audit: the viewer asks again every minute.
+    saw_usage: AtomicBool,
     closed: AtomicBool,
     generation: AtomicU64,
     pc: tokio::sync::Mutex<Option<PcState>>,
@@ -233,6 +237,8 @@ impl HostSession {
             events,
             authorized: AtomicBool::new(authorized),
             approved_by_click: AtomicBool::new(false),
+            sees_usage: AtomicBool::new(false),
+            saw_usage: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             pc: tokio::sync::Mutex::new(None),
@@ -580,6 +586,7 @@ impl Inner {
                 && !self.approved_by_click.load(Ordering::SeqCst)
             {
                 self.authorized.store(false, Ordering::SeqCst);
+                self.sees_usage.store(false, Ordering::SeqCst);
             }
             self.stream.active.store(false, Ordering::SeqCst);
         }
@@ -987,6 +994,8 @@ impl Inner {
             }
             ControlIn::Display { size } if perms.input => self.set_display(size).await,
             ControlIn::Restart if perms.input => self.restart().await,
+            ControlIn::Usage { until } => self.send_usage(until, None).await,
+            ControlIn::TrackUsage { on } => self.send_usage(None, Some(on)).await,
             ControlIn::Monitor { index } => {
                 self.stream.monitor.store(index, Ordering::Relaxed);
             }
@@ -1049,6 +1058,45 @@ impl Inner {
             reason: reason.map(Into::into),
         })
         .await;
+    }
+
+    /// Answers with the time of use, after starting or stopping the recording if asked to.
+    async fn send_usage(&self, until: Option<String>, track: Option<bool>) {
+        let refuse = |reason: &str| ControlOut::Usage {
+            report: None,
+            reason: Some(reason.into()),
+        };
+        if !self.sees_usage.load(Ordering::SeqCst) {
+            return self.send_ctl(&refuse("password")).await;
+        }
+        let c = self.cfg.controls.clone();
+        let r = tokio::task::spawn_blocking(move || {
+            if let Some(on) = track {
+                c.track_usage(on)?;
+            }
+            c.usage(until)
+        })
+        .await;
+        let msg = match r {
+            Ok(Ok(report)) => {
+                if let Some(on) = track {
+                    self.audit("usage_tracking", json!({ "on": on }));
+                }
+                if !self.saw_usage.swap(true, Ordering::SeqCst) {
+                    self.audit("usage_seen", json!({}));
+                }
+                ControlOut::Usage {
+                    report: Some(report),
+                    reason: None,
+                }
+            }
+            Ok(Err(e)) => {
+                tracing::warn!("usage: {e:#}");
+                refuse("unavailable")
+            }
+            Err(_) => refuse("unavailable"),
+        };
+        self.send_ctl(&msg).await;
     }
 
     /// Restarts the computer. The ticket goes to the viewer only after Windows agreed.
@@ -1222,6 +1270,8 @@ impl Inner {
                     PasswordKind::Permanent => "permanent",
                     PasswordKind::Comeback => "comeback",
                 };
+                self.sees_usage
+                    .store(kind == PasswordKind::Permanent, Ordering::SeqCst);
                 self.authorized.store(true, Ordering::SeqCst);
                 self.send_ctl(&ControlOut::AuthResult {
                     ok: true,

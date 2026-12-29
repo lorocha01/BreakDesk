@@ -23,6 +23,10 @@ relay TURN quando não permite.
 - **Monitoramento:** até quatro computadores ao vivo na mesma tela, em imagem leve e sem controle;
   um clique amplia e controla pela mesma conexão. Volta sozinho quando a ligação cai (com senha), nunca
   quando o outro lado encerra. Com a janela fechada, pausa e libera os computadores para se atualizarem.
+- **Tempo de uso:** em cada computador, quanto tempo ficou em uso e parado, em quais programas, e quando
+  ligou e desligou. Vem desligado; com ele ligado, quem usa o computador vê um aviso fixo. Os dados ficam
+  no próprio computador (90 dias) e só aparecem para quem entra com a senha permanente. Não registra
+  tela, teclas, conversas nem sites.
 - **Arquivos:** navegador do disco remoto, envio e recebimento de arquivos e **pastas**,
   barra de progresso, velocidade, tempo restante e cancelamento.
 - **Comunicação:** chat durante a sessão e notificações de conexão e desconexão.

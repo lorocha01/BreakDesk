@@ -9,6 +9,7 @@ consegue. Sem ele o aplicativo funciona como antes, com menos recursos.
 | Controlar programas abertos como administrador | Todo mouse/teclado remoto passa pelo auxiliar |
 | Reiniciar e voltar sozinho | O **atendimento da tela de login** responde com o mesmo ID antes de alguém entrar |
 | Atualizar sem o "Sim" do Windows | O serviço confere a assinatura e roda o instalador |
+| Tempo de uso, mesmo com o aplicativo fechado | O auxiliar olha o programa da frente; o serviço marca os minutos ligado |
 
 ## Um executável, três papéis
 
@@ -31,6 +32,20 @@ consegue. Sem ele o aplicativo funciona como antes, com menos recursos.
 
 No computador que roda o **servidor**, o reinício remoto fica desligado: o servidor só abre depois
 que alguém entra no Windows, então ninguém conseguiria voltar.
+
+## Tempo de uso
+
+Desligado até alguém ligar, nas configurações daquele computador ou de longe com a senha permanente.
+
+- A cada 5 segundos o auxiliar soma o tempo do programa que está na frente. Sem mouse nem teclado por
+  5 minutos, ou com a tela bloqueada, conta como parado. Acesso remoto conta como uso.
+- Grava só totais por dia: arquivo e nome do programa, segundos por hora, minutos ligado. Nunca título
+  de janela, site, tecla ou imagem.
+- Um arquivo por dia em `uso\`, na pasta do SYSTEM, por 90 dias. Mais de 3 minutos sem marcação é
+  computador desligado ou em suspensão.
+- Não passa pelo servidor: sai do computador só dentro de uma sessão aberta com a senha permanente.
+- Enquanto está ligado, o aplicativo mostra um aviso fixo a quem usa o computador, e avisa na hora
+  quando é ligado de longe.
 
 ## Segurança
 

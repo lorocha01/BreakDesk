@@ -7,6 +7,7 @@ import {
   type SessionMetrics,
   type SessionStartedPayload,
   type SignalData,
+  type UsageReport,
   type ViewerControlMsg,
 } from '../net/protocol';
 import type { Platform } from '../platform/types';
@@ -64,6 +65,9 @@ export function qualityLevel(s: Pick<Stats, 'rttMs' | 'fps' | 'packetLoss' | 'pi
   if (s.fps != null && s.fps > 0 && s.fps < 8 && level > 1) level = (level - 1) as 1 | 2 | 3;
   return level;
 }
+
+/** O relatório, ou por que não veio. */
+export type UsageAnswer = UsageReport | 'password' | 'unavailable' | 'old' | 'offline';
 
 export class ViewerSession {
   readonly sessionId: string;
@@ -351,6 +355,9 @@ export class ViewerSession {
         else if (reason === 'failed') notify('error', t.session.controlFailed);
         break;
       }
+      case 'usage':
+        this.usageWaiting.shift()?.(msg.report ?? msg.reason ?? 'unavailable');
+        break;
       case 'perm':
         this.view.patch({ permissions: msg.permissions });
         break;
@@ -420,6 +427,23 @@ export class ViewerSession {
   /** Reinicia o computador remoto; ele responde com o bilhete para voltar. */
   restartHost(): void {
     this.sendInput({ t: 'restart' });
+  }
+
+  private usageWaiting: ((r: UsageAnswer) => void)[] = [];
+
+  /** Tempo de uso daquele computador. `track` liga ou desliga o registro antes de responder. */
+  usage(until?: string, track?: boolean): Promise<UsageAnswer> {
+    const sent = this.sendControl(track == null ? { t: 'usage', until } : { t: 'track_usage', on: track });
+    if (!sent) return Promise.resolve('offline');
+    return new Promise((resolve) => {
+      this.usageWaiting.push(resolve);
+      // Versões antigas não conhecem o pedido e não respondem.
+      setTimeout(() => {
+        const i = this.usageWaiting.indexOf(resolve);
+        if (i >= 0) this.usageWaiting.splice(i, 1);
+        resolve('old');
+      }, 8000);
+    });
   }
 
   selectMonitor(index: number): void {

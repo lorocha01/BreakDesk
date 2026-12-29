@@ -1,6 +1,8 @@
 //! App side of the BreakDesk service for Windows (`service/`). Without it everything here does
 //! nothing: the app works as before, minus the protected screens and the restart.
 
+use breakdesk_core::local_control::{LocalControls, SystemControls};
+use breakdesk_core::usage::UsageReport;
 use serde_json::json;
 use tauri::{AppHandle, State};
 
@@ -72,6 +74,10 @@ mod imp {
         }
     }
 
+    pub fn tracking() -> Option<bool> {
+        call(ServiceMsg::Status).ok().map(|r| r.tracking)
+    }
+
     pub fn forget_comeback(state: &AppState) {
         state.access.set_comeback(None);
         let _ = call(ServiceMsg::ForgetComeback);
@@ -86,6 +92,9 @@ mod imp {
     pub fn configure(_: &AppState) {}
     pub fn refresh_comeback(_: &AppState) {}
     pub fn forget_comeback(_: &AppState) {}
+    pub fn tracking() -> Option<bool> {
+        None
+    }
 }
 
 pub use imp::{configure, forget_comeback, start};
@@ -102,4 +111,32 @@ pub fn comeback_status(state: State<'_, AppState>) -> serde_json::Value {
         "viewer": state.access.comeback_viewer().filter(|_| !restarting),
         "restarting": restarting,
     })
+}
+
+/// Whether the time of use of this computer is being recorded; `None` without the service.
+#[tauri::command]
+pub async fn usage_tracking() -> Option<bool> {
+    tokio::task::spawn_blocking(imp::tracking)
+        .await
+        .ok()
+        .flatten()
+}
+
+#[tauri::command]
+pub async fn usage_report(until: Option<String>) -> Result<UsageReport, String> {
+    tokio::task::spawn_blocking(move || SystemControls.usage(until))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn usage_track(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || SystemControls.track_usage(on))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))?;
+    let detail = json!({ "on": on });
+    state.store.audit("usage_tracking", None, None, detail);
+    Ok(())
 }

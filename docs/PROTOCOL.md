@@ -177,6 +177,12 @@ Host → viewer:
 - `{t:'comeback', ticket, after}`: a conexão vai cair de propósito (`after`: `restart` ou `login`).
   Conectar de novo ao mesmo ID e enviar `ticket` como senha. O `hello` traz `loginScreen: true` quando
   não há ninguém logado. Ver `SERVICO.md`.
+- `{t:'usage', report?, reason?}`: resposta aos pedidos do viewer `{t:'usage', until?}` (`until`: último dia
+  da semana, `AAAA-MM-DD`; sem ele, hoje) e `{t:'track_usage', on}` (liga ou desliga o registro).
+  `report`: `{tracking, today, days:[{day, active, idle, hours[24], apps:[{exe,name,secs}], on:[[início,fim]]}]}`,
+  7 dias, em segundos; `on` em minutos do dia; `exe` vazio é a soma dos menores. `reason`: `password`
+  (a sessão não foi aberta com a senha permanente) ou `unavailable` (sem o serviço). Hosts antigos não
+  respondem. Ver `SERVICO.md`.
 - `{t:'perm', permissions}`
 - `{t:'bye', reason}`
 

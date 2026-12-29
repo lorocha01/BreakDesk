@@ -9,6 +9,7 @@ import './styles/layout.css';
 import './styles/session.css';
 import './styles/deck.css';
 import './styles/wall.css';
+import './styles/usage.css';
 import { App } from './App';
 import { Indicator } from './screens/Indicator';
 import { RequestWindow } from './screens/Request';

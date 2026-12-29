@@ -226,6 +226,9 @@ export interface AppState {
   wall: (WallSlot | null)[];
   /** Quadro do monitoramento aberto na tela de sessão. */
   enlarged: number | null;
+  monitorTab: 'screens' | 'usage';
+  /** O tempo de uso deste computador está sendo registrado; null: não se sabe. */
+  tracking: boolean | null;
   host: HostState | null;
   incoming: IncomingRequest[];
   /** A janela própria do pedido não abriu: mostra dentro do aplicativo. */
@@ -293,6 +296,8 @@ export const useApp = create<AppState>(() => ({
   viewer: null,
   wall: loadSlots(),
   enlarged: null,
+  monitorTab: 'screens',
+  tracking: null,
   host: null,
   incoming: [],
   incomingInApp: false,

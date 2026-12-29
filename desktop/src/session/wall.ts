@@ -8,7 +8,7 @@ import { platform } from '../platform';
 import { emptySlots, getApp, notify, patchViewer, rememberRecent, saveSlots, setApp, WALL_FPS, type ViewerState, type WallSlot } from '../store/app';
 import { LOST } from './comeback';
 import type { controller } from './controller';
-import type { ViewerSession } from './viewer';
+import type { UsageAnswer, ViewerSession } from './viewer';
 
 const TICK_MS = 1000;
 const RETRY_MS = 20_000;
@@ -97,6 +97,10 @@ export class Wall {
 
   setViewport(index: number, w: number, h: number): void {
     this.links[index]!.session?.setViewport(w, h);
+  }
+
+  usage(index: number, until?: string, track?: boolean): Promise<UsageAnswer> {
+    return this.links[index]!.session?.usage(until, track) ?? Promise.resolve('offline');
   }
 
   // ---- ampliar ---------------------------------------------------------------

@@ -16,7 +16,7 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Shutdown::*;
 
-use crate::{session, store, update, win_l};
+use crate::{session, store, update, usage, win_l};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_INSTALLER: u64 = 512 << 20;
@@ -47,6 +47,7 @@ fn serve(mut conn: File) -> Result<()> {
     let mut reply = ServiceReply {
         version: VERSION.into(),
         is_server: store::server_script().is_some(),
+        tracking: store::tracking(),
         ..Default::default()
     };
     let mut held = None;
@@ -62,6 +63,14 @@ fn serve(mut conn: File) -> Result<()> {
         ServiceMsg::ForgetComeback => {
             store::forget_comeback();
             Ok(())
+        }
+        ServiceMsg::Usage(until) => {
+            reply.usage = Some(usage::report(until.as_deref()));
+            Ok(())
+        }
+        ServiceMsg::TrackUsage(on) => {
+            tracing::info!("registro do tempo de uso: {on}");
+            store::set_tracking(on)
         }
         ServiceMsg::HoldWinL => win_l::hold(peer.session).map(|h| held = Some(h)),
         ServiceMsg::Update { signature, len } => install(&mut conn, &signature, len, peer.session),

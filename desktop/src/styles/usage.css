@@ -1,0 +1,309 @@
+/* Tempo de uso de cada computador. */
+.usage {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 8px;
+}
+.usage-pcs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.usage-pcs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+}
+.usage-pcs button:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.usage-pcs button[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--text);
+}
+.usage-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 300px;
+  padding: 32px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+.usage-empty strong {
+  color: var(--text);
+  font-size: 16px;
+}
+.usage-empty p {
+  max-width: 52ch;
+}
+.usage-empty .btn {
+  margin-top: 10px;
+}
+.usage-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+  align-items: start;
+  transition: opacity var(--dur) var(--ease);
+}
+.usage-body.busy {
+  opacity: 0.6;
+}
+.usage-day,
+.usage-apps {
+  padding: 18px 20px;
+}
+.usage-day {
+  display: grid;
+  gap: 20px;
+}
+
+/* A semana escolhe o dia, e já mostra quanto cada um teve. */
+.usage-week {
+  display: grid;
+  grid-template-columns: auto repeat(7, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 4px;
+}
+.usage-week .icon-btn:disabled {
+  opacity: 0.3;
+}
+.usage-weekday {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 8px 2px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.usage-weekday:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.usage-weekday[aria-pressed='true'] {
+  background: var(--brand-soft);
+  color: var(--text);
+  font-weight: 620;
+}
+.usage-weekbar {
+  position: relative;
+  width: 14px;
+  height: 34px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.usage-weekbar::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--v) * 100%);
+  border-radius: 4px 4px 0 0;
+  background: var(--brand);
+}
+
+.usage-summary {
+  display: grid;
+  gap: 14px;
+}
+.usage-label,
+.usage-summary dt,
+.usage-hours figcaption {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.usage-hero {
+  font-size: 40px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.usage-date {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.usage-summary dl {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+}
+.usage-summary dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 620;
+}
+.usage-periods {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.usage-hours {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.usage-plot {
+  display: grid;
+  grid-template: 130px auto / 22px minmax(0, 1fr);
+  gap: 4px 6px;
+}
+.usage-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin: -7px 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.usage-cols {
+  display: flex;
+  background: linear-gradient(var(--border), var(--border)) 0 0 / 100% 1px no-repeat,
+    linear-gradient(var(--border), var(--border)) 0 50% / 100% 1px no-repeat,
+    linear-gradient(var(--border-strong), var(--border-strong)) 0 100% / 100% 1px no-repeat;
+}
+.usage-col {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.usage-col:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -1px;
+}
+.usage-bar {
+  width: min(24px, calc(100% - 4px));
+  border-radius: 4px 4px 0 0;
+  background: var(--brand);
+}
+.usage-col:hover .usage-bar {
+  filter: brightness(1.15);
+}
+.usage-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  z-index: 2;
+  padding: 5px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+.usage-tip strong {
+  color: var(--text);
+}
+.usage-col:hover .usage-tip,
+.usage-col:focus-visible .usage-tip {
+  opacity: 1;
+}
+.usage-ticks {
+  grid-column: 2;
+  display: flex;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.usage-ticks span {
+  flex: 1;
+  text-align: center;
+}
+
+.usage-apps h2 {
+  margin-bottom: 14px;
+  font-size: 15px;
+}
+.usage-apps ol {
+  display: grid;
+  gap: 13px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.usage-apps li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  font-size: 13.5px;
+}
+.usage-app-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-app-time {
+  color: var(--text-2);
+}
+.usage-app-bar {
+  grid-column: 1 / -1;
+  width: max(2px, calc(var(--v) * 100%));
+  height: 6px;
+  border-radius: 0 4px 4px 0;
+  background: var(--brand);
+}
+.usage-none {
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+.usage-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.usage-apps .btn {
+  margin-left: -12px;
+}
+
+/* Aviso fixo para quem usa o computador. */
+.sidebar-tracking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.sidebar-tracking:hover {
+  color: var(--text);
+}
+.sidebar-tracking svg {
+  width: 15px;
+  flex: none;
+  color: var(--brand);
+}
+@media (max-width: 960px) {
+  .sidebar-tracking span {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .usage-body {
+    transition: none;
+  }
+}

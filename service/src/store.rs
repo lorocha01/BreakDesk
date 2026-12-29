@@ -29,15 +29,16 @@ pub fn server_script() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
-fn read<T: DeserializeOwned>(name: &str) -> Option<T> {
+pub fn read<T: DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_slice(&std::fs::read(dir().join(name)).ok()?).ok()
 }
 
-fn write<T: Serialize>(name: &str, value: &T) -> Result<()> {
-    std::fs::create_dir_all(dir())?;
+pub fn write<T: Serialize>(name: &str, value: &T) -> Result<()> {
+    let path = dir().join(name);
+    std::fs::create_dir_all(path.parent().context("sem pasta")?)?;
     let tmp = dir().join(format!("{name}.novo"));
     std::fs::write(&tmp, serde_json::to_vec(value)?)?;
-    std::fs::rename(&tmp, dir().join(name)).with_context(|| format!("gravar {name}"))
+    std::fs::rename(&tmp, path).with_context(|| format!("gravar {name}"))
 }
 
 fn remove(name: &str) {
@@ -48,6 +49,7 @@ const UNATTENDED: &str = "computador.json";
 const COMEBACK: &str = "retorno.json";
 const REOPEN: &str = "reabrir.json";
 const WIN_L: &str = "win-l.json";
+const TRACKING: &str = "registrar-uso.json";
 
 pub fn unattended() -> Option<Unattended> {
     read(UNATTENDED)
@@ -85,6 +87,14 @@ pub fn save_win_l<T: Serialize>(all: &[T]) -> Result<()> {
         return Ok(());
     }
     write(WIN_L, &all)
+}
+
+/// The time of use is being recorded.
+pub fn tracking() -> bool {
+    read(TRACKING).unwrap_or(false)
+}
+pub fn set_tracking(on: bool) -> Result<()> {
+    write(TRACKING, &on)
 }
 
 /// After an update: session whose programs must be opened again.

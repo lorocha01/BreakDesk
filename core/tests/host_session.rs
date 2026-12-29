@@ -24,6 +24,8 @@ use breakdesk_core::protocol::{
     IceCandidate, Permissions, QualityPreset, RestartSupport, SessionMode, SignalData,
 };
 
+use breakdesk_core::usage::{DayUsage, UsageReport};
+
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
 use webrtc::api::APIBuilder;
@@ -605,6 +607,7 @@ struct FakeControls {
     /// Changed resolution (`None`: the user's own).
     display: Mutex<Option<(u32, u32)>>,
     restart: Mutex<Option<Comeback>>,
+    tracking: Mutex<bool>,
 }
 
 struct FakeGuard(Arc<Mutex<bool>>);
@@ -663,6 +666,18 @@ impl LocalControls for FakeControls {
     }
     fn restart(&self, ticket: Comeback) -> anyhow::Result<()> {
         *self.restart.lock().unwrap() = Some(ticket);
+        Ok(())
+    }
+    fn usage(&self, until: Option<String>) -> anyhow::Result<UsageReport> {
+        let day = until.unwrap_or("2026-12-29".into());
+        Ok(UsageReport {
+            tracking: *self.tracking.lock().unwrap(),
+            today: "2026-12-29".into(),
+            days: vec![DayUsage::new(&day)],
+        })
+    }
+    fn track_usage(&self, on: bool) -> anyhow::Result<()> {
+        *self.tracking.lock().unwrap() = on;
         Ok(())
     }
 }
@@ -751,6 +766,49 @@ async fn local_controls_session() {
     }
     assert_eq!(seen, [true, false, true, false, true, false]);
     session.stop("test").await;
+}
+
+/// The time of use is only for whoever proved the permanent password.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn time_of_use_needs_the_permanent_password() {
+    for permanent in [false, true] {
+        let fake = Arc::new(FakeControls::default());
+        let access = Arc::new(AccessKeys::new(8));
+        access.set_permanent_hash(Some(hash_password("senha-forte-123").unwrap()));
+        let pw = if permanent {
+            "senha-forte-123".to_string()
+        } else {
+            access.temp().unwrap()
+        };
+        let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+        let session = password_session_with("s-usage", access, false, ev_tx, fake.clone());
+        let (_viewer, control, _files, mut dc_rx, _rtp) =
+            connect_viewer(&session, &mut ev_rx).await;
+        let send = |v: Value| {
+            let control = control.clone();
+            async move { control.send_text(v.to_string()).await.unwrap() }
+        };
+        next_text(&mut dc_rx, "control", "auth_required").await;
+        send(json!({"t":"track_usage","on":true})).await; // too early: ignored
+        send(json!({"t":"auth","password":pw})).await;
+        next_text(&mut dc_rx, "control", "hello").await;
+        send(json!({"t":"usage","until":"2026-12-20"})).await;
+        let u = next_text(&mut dc_rx, "control", "usage").await;
+        if permanent {
+            assert_eq!(u["report"]["tracking"], false);
+            assert_eq!(u["report"]["days"][0]["day"], "2026-12-20");
+            send(json!({"t":"track_usage","on":true})).await;
+            let u = next_text(&mut dc_rx, "control", "usage").await;
+            assert_eq!(u["report"]["tracking"], true);
+        } else {
+            assert_eq!(u, json!({"t":"usage","reason":"password"}));
+            send(json!({"t":"track_usage","on":true})).await;
+            let u = next_text(&mut dc_rx, "control", "usage").await;
+            assert_eq!(u["reason"], "password");
+        }
+        assert_eq!(*fake.tracking.lock().unwrap(), permanent);
+        session.stop("test").await;
+    }
 }
 
 /// Restart: needs the input permission, and the ticket opens the next session once Windows is

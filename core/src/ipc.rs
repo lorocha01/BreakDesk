@@ -7,6 +7,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::input::InputCmd;
 use crate::protocol::MonitorInfo;
+use crate::usage::UsageReport;
 
 pub const SERVICE_PIPE: &str = r"\\.\pipe\BreakDesk-servico";
 /// One helper per Windows session.
@@ -94,6 +95,10 @@ pub enum ServiceMsg {
     ForgetComeback,
     /// Win+L does not lock the computer of whoever asks while the connection stays open.
     HoldWinL,
+    /// Time of use of the seven days ending in this one (without it, today).
+    Usage(Option<String>),
+    /// Starts or stops recording the time of use.
+    TrackUsage(bool),
     /// Followed by `len` bytes: a published installer and its signature.
     Update {
         signature: String,
@@ -108,6 +113,11 @@ pub struct ServiceReply {
     /// This computer runs the BreakDesk server, which only starts after someone logs on.
     pub is_server: bool,
     pub comeback: Option<Comeback>,
+    /// The time of use of this computer is being recorded.
+    #[serde(default)]
+    pub tracking: bool,
+    #[serde(default)]
+    pub usage: Option<UsageReport>,
 }
 
 #[cfg(test)]

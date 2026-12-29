@@ -22,6 +22,8 @@ mod session;
 #[cfg(windows)]
 mod store;
 #[cfg(windows)]
+mod usage;
+#[cfg(windows)]
 mod win_l;
 
 #[cfg(windows)]

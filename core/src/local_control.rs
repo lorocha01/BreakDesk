@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use crate::ipc::Comeback;
 use crate::protocol::RestartSupport;
+use crate::usage::UsageReport;
 use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
@@ -84,6 +85,13 @@ pub trait LocalControls: Send + Sync + 'static {
     fn restart(&self, _ticket: Comeback) -> anyhow::Result<()> {
         anyhow::bail!("reinício disponível só com o serviço do BreakDesk")
     }
+    /// Time of use of the seven days ending in `until` (without it, today).
+    fn usage(&self, _until: Option<String>) -> anyhow::Result<UsageReport> {
+        anyhow::bail!("tempo de uso disponível só com o serviço do BreakDesk")
+    }
+    fn track_usage(&self, _on: bool) -> anyhow::Result<()> {
+        anyhow::bail!("tempo de uso disponível só com o serviço do BreakDesk")
+    }
 }
 
 /// The real computer.
@@ -127,6 +135,14 @@ impl LocalControls for SystemControls {
         crate::win::service::call(crate::ipc::ServiceMsg::Restart(ticket))?;
         *RESTART_ASKED.lock() = Some(Instant::now());
         Ok(())
+    }
+    fn usage(&self, until: Option<String>) -> anyhow::Result<UsageReport> {
+        crate::win::service::call(crate::ipc::ServiceMsg::Usage(until))?
+            .usage
+            .ok_or_else(|| anyhow::anyhow!("sem resposta"))
+    }
+    fn track_usage(&self, on: bool) -> anyhow::Result<()> {
+        crate::win::service::call(crate::ipc::ServiceMsg::TrackUsage(on)).map(drop)
     }
 }
 

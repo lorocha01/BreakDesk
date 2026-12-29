@@ -1,5 +1,5 @@
 import { isPublicServer } from '../net/protocol';
-import { History as HistoryIcon, House, LayoutGrid, Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
+import { Clock, History as HistoryIcon, House, LayoutGrid, Moon, Settings as SettingsIcon, Sun } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { t } from '../i18n';
 import { formatId } from '../lib/format';
@@ -34,6 +34,7 @@ export function Shell() {
   const theme = useApp((s) => s.settings.theme);
   const host = useApp((s) => s.host);
   const monitoring = useApp((s) => s.wall.some((w) => w?.view));
+  const tracking = useApp((s) => s.tracking);
   const serverError = useApp((s) => s.serverError);
   const conn = useApp((s) => s.conn);
   const resolvedDark = document.documentElement.dataset.theme === 'dark';
@@ -64,6 +65,12 @@ export function Shell() {
           ))}
         </nav>
         <div className="sidebar-foot">
+          {tracking && (
+            <button className="sidebar-tracking" onClick={() => setApp({ view: 'monitor', monitorTab: 'usage' })} title={t.usage.noticeOn} data-testid="tracking-notice">
+              <Clock />
+              <span>{t.usage.noticeOn}</span>
+            </button>
+          )}
           <div className="sidebar-device">
             <div className="sidebar-device-label">{t.home.yourId}</div>
             <div className="sidebar-device-id tabular">{deviceId ? formatId(deviceId) : '— — —'}</div>

@@ -13,7 +13,7 @@ use breakdesk_core::ipc::*;
 use breakdesk_core::win::{desktop, pipe};
 use windows::Win32::UI::HiDpi::*;
 
-use crate::session;
+use crate::{session, usage};
 
 /// Coordinates and images in real pixels, on whichever desktop is in use.
 pub fn prepare_process() {
@@ -25,6 +25,7 @@ pub fn run() -> Result<()> {
     prepare_process();
     let session = session::current()?;
     let mut listener = pipe::Listener::new(&helper_pipe(session), pipe::SYSTEM_SDDL)?;
+    std::thread::spawn(usage::watch);
     tracing::info!("auxiliar pronto na sessão {session}");
     loop {
         let conn = match listener.accept() {

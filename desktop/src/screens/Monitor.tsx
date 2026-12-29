@@ -3,21 +3,32 @@ import { KeyRound, Loader2, Maximize2, Plus, RotateCw, WifiOff, X } from 'lucide
 import { t } from '../i18n';
 import { digitsOnly, formatClock, formatId, isValidId } from '../lib/format';
 import { controller } from '../session/controller';
-import { useApp, type ViewerState, type WallSlot } from '../store/app';
-import { Avatar, QualityBars, useNow } from '../components/ui';
+import { setApp, useApp, type ViewerState, type WallSlot } from '../store/app';
+import { Avatar, QualityBars, Segmented, useNow } from '../components/ui';
 import { AuthOverlay } from './SessionView';
+import { UsageView } from './Usage';
 
 const { wall } = controller;
 
 export function MonitorScreen() {
   const slots = useApp((s) => s.wall);
   const online = useApp((s) => s.conn === 'online');
+  const tab = useApp((s) => s.monitorTab);
   const used = slots.filter((s) => s !== null);
   const live = used.filter((s) => s.view?.status === 'streaming').length;
   const stopped = used.some((s) => s.status === 'idle' || s.status === 'waiting');
   return (
     <div className="wall">
       <div className="wall-head">
+        <Segmented
+          value={tab}
+          onChange={(monitorTab) => setApp({ monitorTab })}
+          testId="monitor-tab"
+          options={[
+            { value: 'screens', label: t.monitor.screens },
+            { value: 'usage', label: t.monitor.usage },
+          ]}
+        />
         <span className="wall-count tabular" data-testid="wall-count">
           {used.length ? t.monitor.count(live, used.length) : t.monitor.none}
         </span>
@@ -27,9 +38,13 @@ export function MonitorScreen() {
           </button>
         )}
       </div>
-      <div className="wall-grid">
-        {slots.map((slot, i) => (slot ? <Tile key={i} index={i} slot={slot} /> : <EmptyTile key={i} index={i} />))}
-      </div>
+      {tab === 'usage' ? (
+        <UsageView />
+      ) : (
+        <div className="wall-grid">
+          {slots.map((slot, i) => (slot ? <Tile key={i} index={i} slot={slot} /> : <EmptyTile key={i} index={i} />))}
+        </div>
+      )}
     </div>
   );
 }

@@ -27,6 +27,7 @@ import type { AccessSettings, ApprovalMode, PasswordUse, Permissions, QualityPre
 import type { AccountDevice, UserInfo } from '../net/api';
 import { UpdateBar } from '../components/UpdateBar';
 import { checkForUpdate } from '../session/updater';
+import { refreshUsageNotice } from '../session/usageNotice';
 import { Avatar, BrandMark, Field, Segmented, Switch } from '../components/ui';
 
 type SectionId = 'general' | 'quality' | 'audio' | 'security' | 'devices' | 'account' | 'updates' | 'about';
@@ -366,6 +367,7 @@ function SecuritySection({ settings, update }: { settings: Settings; update: (p:
       <Row title={t.settings.permChat}>
         <Switch checked={settings.defaultPermissions.chat} onChange={(v) => setPerm('chat', v)} label={t.settings.permChat} />
       </Row>
+      <TrackingRow />
       <div className="set-divider" />
       <Row title={t.settings.trustedKeys} hint={t.settings.trustedKeysHint} stack>
         <TrustedKeys settings={settings} />
@@ -375,6 +377,23 @@ function SecuritySection({ settings, update }: { settings: Settings; update: (p:
 }
 
 /** Senha permanente: o núcleo Rust guarda só o hash Argon2id (secrets.json); o texto nunca é persistido. */
+function TrackingRow() {
+  const tracking = useApp((s) => s.tracking);
+  if (tracking == null) return null;
+  const change = async (on: boolean) => {
+    await platform.usage!.track(on).catch((e) => toast('error', String(e)));
+    await refreshUsageNotice();
+  };
+  return (
+    <>
+      <div className="set-divider" />
+      <Row title={t.usage.setting} hint={`${t.usage.what} ${t.usage.whoSees}`}>
+        <Switch checked={tracking} onChange={(on) => void change(on)} label={t.usage.setting} testId="setting-tracking" />
+      </Row>
+    </>
+  );
+}
+
 function PermanentPassword({ settings }: { settings: Settings }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');

@@ -246,6 +246,34 @@ mod windows_only {
         input.send(InputCmd::Combo(vec!["Escape".into()]));
         ok &= wait("Executar fechado", 5, || !run_dialog());
 
+        // Time of use: the program in front, by its own name, and nothing while turned off.
+        let usage = || {
+            let r = service::call(ServiceMsg::Usage(None)).unwrap();
+            r.usage.unwrap()
+        };
+        let today = || usage().days.pop().unwrap();
+        ok &= wait("tempo de uso desligado de fábrica", 1, || {
+            !usage().tracking && today().is_empty() && today().on.is_empty()
+        });
+        service::call(ServiceMsg::TrackUsage(true)).unwrap();
+        input.send(win("KeyR"));
+        wait("Executar aberto", 10, run_dialog);
+        input.send(InputCmd::Text("notepad".into()));
+        input.send(InputCmd::Combo(vec!["Enter".into()]));
+        ok &= wait("registra o programa em uso", 70, || {
+            let apps = today().apps;
+            apps.iter().any(|a| a.exe == "notepad.exe" && a.secs >= 10)
+        });
+        let d = today();
+        println!("  {d:?}");
+        ok &= wait("com o nome do programa, a hora e o PC ligado", 1, || {
+            let named = d.apps.iter().any(|a| a.name == "Notepad");
+            named && d.hours.iter().sum::<u32>() == d.active && !d.on.is_empty()
+        });
+        let _ = std::process::Command::new("taskkill")
+            .args(["/IM", "notepad.exe", "/F"])
+            .output();
+
         // Ctrl+Alt+Del leads to a protected screen.
         let sas = ["ControlLeft", "AltLeft", "Delete"].map(String::from);
         input.send(InputCmd::Combo(sas.to_vec()));
@@ -296,6 +324,16 @@ mod windows_only {
                 opened && typed
             },
         );
+
+        ok &= wait("tela bloqueada conta como parado", 70, || {
+            today().idle >= 10
+        });
+        let used = today();
+        println!("  {used:?}");
+        ok &= wait("desligar o registro mantém os dias guardados", 1, || {
+            service::call(ServiceMsg::TrackUsage(false)).unwrap();
+            !usage().tracking && today().active >= used.active
+        });
 
         let (_, record) = Comeback::issue("111222333");
         let asked = service::call(ServiceMsg::Restart(record.clone()));

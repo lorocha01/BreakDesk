@@ -101,7 +101,31 @@ export interface Monitor {
 export type QualityPreset = 'auto' | 'quality' | 'balanced' | 'speed';
 
 // Control channel
+/** Tempo de uso de um dia. Horas e minutos são do relógio daquele computador. */
+export interface DayUsage {
+  /** AAAA-MM-DD */
+  day: string;
+  /** Segundos em uso, e ligado sem ninguém usando. */
+  active: number;
+  idle: number;
+  /** Segundos em uso em cada hora. */
+  hours: number[];
+  /** `exe` vazio: a soma dos menos usados. */
+  apps: { exe: string; name: string; secs: number }[];
+  /** Períodos em que ficou ligado, em minutos desde a meia-noite. */
+  on: [number, number][];
+}
+
+/** Sete dias, do mais antigo para o pedido. */
+export interface UsageReport {
+  tracking: boolean;
+  today: string;
+  days: DayUsage[];
+}
+
 export type ViewerControlMsg =
+  | { t: 'usage'; until?: string }
+  | { t: 'track_usage'; on: boolean }
   | { t: 'auth'; password: string }
   | { t: 'mm'; x: number; y: number }
   | { t: 'md'; b: number }
@@ -136,6 +160,7 @@ export interface RemoteControls {
 }
 
 export type HostControlMsg =
+  | { t: 'usage'; report?: UsageReport; reason?: 'password' | 'unavailable' }
   | { t: 'auth_required'; methods?: Array<'password' | 'click'> }
   | { t: 'auth_result'; ok: boolean; reason?: string; attemptsLeft?: number; method?: 'password' | 'click' }
   | {
