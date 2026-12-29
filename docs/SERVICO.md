@@ -55,7 +55,7 @@ Outra escolha, também desligada; só liga com o tempo de uso ligado, e desligar
   (o caminho dos leitores de tela), sem entrar na página, e guarda só o endereço principal, sem `www.`.
 - Com o cursor na barra não lê nada: o que está sendo digitado não é uma página. Texto digitado e largado
   ali também não conta enquanto o título da janela não mudar.
-- Janela anônima é reconhecida pelo nome da janela, em qualquer idioma; nome desconhecido conta como
+- Janela anônima é reconhecida pelo nome que o navegador dá a ela, em qualquer idioma; nome desconhecido conta como
   anônima. Páginas do próprio navegador, arquivos e nomes de rede sem ponto não são sites.
 - O tempo de cada site também continua no programa (`in_sites` diz quanto), para nada contar duas vezes.
 - Tem uma thread própria e 2 segundos de paciência: um navegador travado não para o registro.
@@ -71,7 +71,8 @@ leem, e quem bloqueia é o navegador. Por isso ele mostra "Gerenciado pela sua o
 - Se a empresa já usa essas listas, os itens dela ficam: o serviço só muda e só apaga os que ele escreveu
   (`sites-bloqueados.json`). Desinstalar libera tudo e não deixa chaves vazias.
 - Ao iniciar, o serviço põe de volta o que alguém tiver tirado.
-- O Chrome e o Edge obedecem na hora, na próxima página aberta; o Firefox, depois de fechado e aberto.
+- Vale na hora em um navegador aberto depois da mudança. O Chrome e o Edge que já estavam abertos só releem a
+  lista de tempos em tempos (15 minutos, pela documentação); o Firefox, só depois de fechado e aberto.
 - Só muda a lista quem abriu a sessão com a senha permanente. No próprio computador ela só aparece.
 - Um administrador do Windows consegue desfazer, e um navegador portátil ou de outra marca não obedece.
 

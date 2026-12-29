@@ -386,10 +386,18 @@ mod windows_only {
         });
         println!("{}", reg(&["query", chrome]));
         let page = "Example Domain";
-        for command in ["chrome", "chrome --incognito", "msedge", "firefox"] {
+        // Without it, a new Chrome or Edge shows its welcome screen instead of the page.
+        for command in [
+            "chrome --no-first-run",
+            "chrome --no-first-run --incognito",
+            "msedge --no-first-run",
+            "msedge --no-first-run --inprivate",
+            "firefox",
+        ] {
             let title = open(&format!("{command} https://www.example.com"), 12);
             ok &= wait(&format!("{command}: site bloqueado não abre"), 1, || {
-                !title.is_empty() && !title.contains(page)
+                // The page of the browser itself, saying that it is blocked.
+                title.contains("www.example.com") || title.contains("Blocked Page")
             });
             let title = open(&format!("{command} https://example.org"), 12);
             ok &= wait(&format!("{command}: os outros abrem"), 1, || {
@@ -400,7 +408,7 @@ mod windows_only {
         ok &= wait("libera o site", 1, || {
             change(&[], &["example.com"]).unwrap().is_empty()
         });
-        for command in ["chrome", "msedge", "firefox"] {
+        for command in ["chrome --no-first-run", "msedge --no-first-run", "firefox"] {
             let title = open(&format!("{command} https://www.example.com"), 12);
             ok &= wait(&format!("{command}: site liberado abre"), 1, || {
                 title.contains(page)

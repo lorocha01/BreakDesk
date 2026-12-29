@@ -131,7 +131,7 @@ export const t = {
   },
   blocked: {
     title: 'Sites bloqueados',
-    hint: 'Não abrem no Chrome, no Edge e no Firefox, nem em janela anônima. O Firefox só passa a obedecer depois de ser fechado e aberto.',
+    hint: 'Não abrem no Chrome, no Edge e no Firefox, nem em janela anônima. Com o navegador já aberto pode demorar; fechar e abrir de novo resolve na hora.',
     none: 'Nenhum site bloqueado neste computador.',
     placeholder: 'instagram.com',
     address: 'Endereço do site a bloquear',
