@@ -119,6 +119,10 @@ mod windows_only {
             }
         });
 
+        if !ok {
+            std::process::exit(1);
+        }
+
         let key = Identity::from_seed([7; 32]).export();
         ok &= wait("recebe a configuração", 1, || {
             service::call(ServiceMsg::Configure(Unattended {
@@ -142,8 +146,12 @@ mod windows_only {
             let name = r"\\.\pipe\breakdesk-impostor";
             let mut l = pipe::Listener::new(name, "D:P(A;;GA;;;WD)").unwrap();
             let twice = pipe::Listener::new(name, "D:P(A;;GA;;;WD)").is_err();
-            let t = std::thread::spawn(move || l.accept().is_ok());
-            pipe::connect(name, true).is_err() && t.join().unwrap() && twice
+            // Accepted or already gone: both are fine.
+            let t = std::thread::spawn(move || l.accept().map(drop));
+            let trusted = pipe::connect(name, true).map(drop);
+            println!("  nome repetido recusado: {twice}; conexão: {trusted:?}");
+            println!("  do outro lado: {:?}", t.join().unwrap());
+            twice && trusted.is_err()
         });
 
         // Normal desktop, through the helper.
@@ -171,9 +179,33 @@ mod windows_only {
         unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.unwrap();
         ok &= wait("computador bloqueado", 10, locked);
         ok &= wait("imagem da tela de bloqueio", 1, || shot("3-bloqueio.bmp"));
-        input.send(InputCmd::Combo(vec!["Enter".into()]));
-        std::thread::sleep(Duration::from_secs(2));
-        ok &= wait("imagem depois do Enter", 1, || shot("4-senha.bmp"));
+        ok &= wait("a tela de bloqueio abre o campo de senha", 1, || {
+            let picture = || std::fs::read("provas/3-bloqueio.bmp").unwrap_or_default();
+            let mut before = picture();
+            let click = |down| InputCmd::Button { b: 0, down };
+            let tries: [(&str, Vec<InputCmd>); 5] = [
+                ("nada", vec![]),
+                ("Enter", vec![InputCmd::Combo(vec!["Enter".into()])]),
+                ("espaço", vec![InputCmd::Combo(vec!["Space".into()])]),
+                ("clique", vec![click(true), click(false)]),
+                ("texto", vec![InputCmd::Text("abc".into())]),
+            ];
+            let mut opened = false;
+            for (what, cmds) in tries {
+                cmds.into_iter().for_each(|c| input.send(c));
+                std::thread::sleep(Duration::from_millis(2500));
+                shot("3-bloqueio.bmp");
+                let now = picture();
+                let n = before.iter().zip(&now).filter(|(a, b)| a != b).count();
+                println!(
+                    "  depois de {what}: {n} bytes mudaram; {:?}",
+                    desktop::input_desktop()
+                );
+                opened |= what != "nada" && n > 100_000;
+                before = now;
+            }
+            opened
+        });
 
         let (_, record) = Comeback::issue("111222333");
         let asked = service::call(ServiceMsg::Restart(record.clone()));

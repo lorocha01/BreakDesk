@@ -1,6 +1,7 @@
 # Prova do instalador e do serviço num Windows de verdade (máquina descartável do GitHub Actions).
 $ErrorActionPreference = 'Stop'
 $falhas = 0
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 function Conferir($nome, $ok) {
   if ($ok) { Write-Host "PASS $nome" } else { Write-Host "FAIL $nome"; $script:falhas++ }
 }
@@ -38,7 +39,7 @@ Copy-Item baixado\prova.exe "$pasta\BreakDesk.exe"
 & "$pasta\BreakDesk.exe"
 Conferir 'provas do serviço' ($LASTEXITCODE -eq 0)
 Copy-Item baixado\prova.exe "$pasta\Intruso.exe"
-$saida = & "$pasta\Intruso.exe" | Select-String 'o serviço responde' | Select-Object -First 1
+$saida = & "$pasta\Intruso.exe" | Select-String 'o serviço responde'
 Conferir 'outro programa é recusado' ("$saida" -match 'FAIL')
 Remove-Item "$pasta\Intruso.exe", "$pasta\BreakDesk.exe"
 Rename-Item "$pasta\real.exe" BreakDesk.exe
@@ -79,5 +80,5 @@ Copy-Item $log provas -ErrorAction SilentlyContinue
 Start-Process "$pasta\Desinstalar.exe" -ArgumentList '/S' -Wait
 Conferir 'a desinstalação apaga o serviço' (Esperar 30 { -not (Get-Service BreakDesk -ErrorAction SilentlyContinue) })
 Conferir 'e a chave que ele guardava' (Esperar 10 { -not (Test-Path $dados) })
-Get-Content provas\servico.log, provas\breakdesk.log -ErrorAction SilentlyContinue
+Get-Content provas\breakdesk.log -ErrorAction SilentlyContinue
 if ($falhas) { throw "$falhas falha(s)" }

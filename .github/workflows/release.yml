@@ -68,6 +68,10 @@ jobs:
       - name: Instalar e provar o serviço
         shell: pwsh
         run: installer/windows/prova.ps1
+      - name: Registro do serviço
+        if: always()
+        shell: pwsh
+        run: Get-Content provas\servico.log, "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk\servico.log" -ErrorAction SilentlyContinue; exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
