@@ -15,6 +15,9 @@ use webrtc::data_channel::RTCDataChannel;
 use super::{Direction, Inner, TransferEvent, TransferState};
 use crate::files::{self, CHUNK, HIGH_WATER, LOW_WATER};
 
+/// Files being received at the same time in one session.
+const MAX_PUTS: usize = 64;
+
 struct PutState {
     file: tokio::fs::File,
     path: PathBuf,
@@ -102,7 +105,10 @@ impl Inner {
                             .and_then(Value::as_str)
                             .unwrap_or("")
                             .to_string();
-                        let res = tokio::task::spawn_blocking(move || files::list_dir(&path)).await;
+                        let protected = self.protected.clone();
+                        let res =
+                            tokio::task::spawn_blocking(move || files::list_dir(&path, &protected))
+                                .await;
                         match res {
                             Ok(Ok(l)) => {
                                 // Pastas grandes (ex.: System32) não cabem numa mensagem SCTP (~64 KiB):
@@ -179,6 +185,9 @@ impl Inner {
             .trim()
             .to_string();
         let res: anyhow::Result<(tokio::fs::File, PathBuf)> = async {
+            if self.puts().lock().await.len() >= MAX_PUTS {
+                anyhow::bail!("muitos envios ao mesmo tempo");
+            }
             let base = if dest.is_empty() {
                 self.cfg.receive_dir.clone()
             } else {
@@ -188,8 +197,11 @@ impl Inner {
                 }
                 p
             };
-            tokio::fs::create_dir_all(&base).await?;
             let target = files::safe_join(&base, &rel)?;
+            if self.protected.covers(&target) {
+                anyhow::bail!("pasta protegida do BreakDesk");
+            }
+            tokio::fs::create_dir_all(&base).await?;
             if let Some(parent) = target.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }
@@ -204,6 +216,7 @@ impl Inner {
         .await;
         match res {
             Ok((file, path)) => {
+                self.cancel_transfer(id, true).await; // an id used again drops the unfinished file
                 self.puts().lock().await.insert(
                     id,
                     PutState {
@@ -299,6 +312,7 @@ impl Inner {
             );
             return;
         }
+        files::mark_as_received(&st.path);
         let path = st.path.to_string_lossy().into_owned();
         send_json(dc, json!({"op":"done","id":id,"path":path})).await;
         self.emit_transfer(
@@ -335,7 +349,11 @@ impl Inner {
                 anyhow::bail!("caminho inválido");
             }
             let pp = p.clone();
-            let plan = tokio::task::spawn_blocking(move || files::plan_get(&pp)).await??;
+            let protected = self.protected.clone();
+            let plan =
+                tokio::task::spawn_blocking(move || files::plan_get(&pp, &protected)).await??;
+            // Now, and not at the end: a copy interrupted halfway also leaves a trace.
+            self.audit("file_requested", json!({ "path": path }));
             let total: u64 = plan.iter().map(|f| f.size).sum();
             let list: Vec<Value> = plan
                 .iter()

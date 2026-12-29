@@ -34,6 +34,7 @@ rand = "0.8"
 ed25519-dalek = { version = "=2.2.0", features = ["rand_core"] }
 argon2 = { version = "=0.5.3", features = ["std"] }
 dirs = "6"
+same-file = "1"
 if-addrs = "0.15"
 webrtc = "=0.17.2"
 xcap = "=0.9.8"

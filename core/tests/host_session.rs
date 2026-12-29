@@ -236,6 +236,9 @@ async fn connect_viewer(
 async fn unattended_session_end_to_end() {
     let tmp = tempfile::tempdir().unwrap();
     let recv_dir = tmp.path().join("recv");
+    let own = tmp.path().join("config");
+    let store = Arc::new(breakdesk_core::settings::Store::new(&own).unwrap());
+    std::fs::write(own.join("device.key"), b"segredo").unwrap();
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
     let session = HostSession::start(
         HostConfig {
@@ -263,7 +266,7 @@ async fn unattended_session_end_to_end() {
             quality: QualityPreset::Speed,
             fps: 15,
             force_relay: false,
-            store: None,
+            store: Some(store.clone()),
             input: InputHandle::spawn(),
             controls: Arc::new(SystemControls),
             login_screen: false,
@@ -362,6 +365,21 @@ async fn unattended_session_end_to_end() {
     let e = next_text(&mut dc_rx, "files", "put_err").await;
     assert_eq!(e["id"], 11);
 
+    // the folder with this computer's own key: no listing, no copy, no writing
+    let key = own.join("device.key");
+    for (op, answer) in [
+        (json!({"op":"ls","reqId":3,"path":own}), "error"),
+        (json!({"op":"get","id":12,"path":key}), "error"),
+        (
+            json!({"op":"put","id":13,"name":"x","dest":own,"size":1}),
+            "put_err",
+        ),
+    ] {
+        files.send_text(op.to_string()).await.unwrap();
+        let e = next_text(&mut dc_rx, "files", answer).await;
+        assert!(e["message"].as_str().unwrap().contains("protegida"), "{e}");
+    }
+
     // --- download (host → viewer) of a folder
     let src = tmp.path().join("src");
     std::fs::create_dir_all(src.join("inner")).unwrap();
@@ -395,6 +413,11 @@ async fn unattended_session_end_to_end() {
     assert_eq!(meta["files"][1]["relPath"], "src/inner/big.bin");
     assert_eq!(got[&0], b"abc");
     assert_eq!(got[&1], big);
+
+    // what was copied is in the log of this computer
+    let log = store.audit_list(100);
+    let asked = log.iter().find(|e| e.event == "file_requested").unwrap();
+    assert_eq!(asked.detail["path"], src.to_string_lossy().as_ref());
 
     // host-side events were reported
     let mut saw_chat = false;

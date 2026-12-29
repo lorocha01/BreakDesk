@@ -9,6 +9,7 @@ import { HttpError } from './errors.js';
 import { accountRoutes } from './routes/account.js';
 import { adminRoutes } from './routes/admin.js';
 import { deviceRoutes } from './routes/devices.js';
+import { startRetention } from './retention.js';
 import { SignalingHub } from './signaling.js';
 import { Tokens } from './tokens.js';
 
@@ -88,7 +89,9 @@ export async function buildApp(cfg: Config, db: Db = createDb(cfg.databaseUrl), 
 
   hub.attach(app.server);
   await hub.recoverOnStartup();
+  const stopRetention = startRetention(db, cfg.retentionDays, app.log);
   app.addHook('onClose', async () => {
+    stopRetention();
     await hub.close();
     if (ownsDb) await db.end();
   });

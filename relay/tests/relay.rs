@@ -99,10 +99,18 @@ async fn rejects_wrong_secret_and_expired_credentials() {
 }
 
 #[tokio::test]
-async fn never_reaches_loopback_or_inactive_ports_of_the_public_ip() {
+async fn reaches_nothing_but_other_allocations() {
     let r = relay(10).await;
     let c = client(r.local_addr, username("111111111", 60), SECRET).await;
     let conn = c.allocate().await.unwrap();
+    // Um terceiro alcançável de verdade por este computador (endereço da interface de rede).
+    let outside = {
+        let probe = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+        probe.connect("192.0.2.1:9").await.unwrap();
+        UdpSocket::bind((probe.local_addr().unwrap().ip(), 0))
+            .await
+            .unwrap()
+    };
     // Serviço UDP interno do PC, que o relay não pode alcançar por nenhum dos dois endereços.
     let internal = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let port = internal.local_addr().unwrap().port();
@@ -113,10 +121,17 @@ async fn never_reaches_loopback_or_inactive_ports_of_the_public_ip() {
         conn.send_to(b"ssrf", format!("{PUBLIC_IP}:{port}").parse().unwrap())
             .await
             .unwrap();
+        conn.send_to(b"ataque", outside.local_addr().unwrap())
+            .await
+            .unwrap();
     }
     let mut buf = [0u8; 16];
     let got = timeout(Duration::from_millis(500), internal.recv_from(&mut buf)).await;
     assert!(got.is_err(), "o relay alcançou um serviço interno");
+    assert!(
+        outside.try_recv_from(&mut buf).is_err(),
+        "o relay mandou tráfego a terceiros"
+    );
 }
 
 #[tokio::test]

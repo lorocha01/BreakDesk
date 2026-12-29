@@ -98,6 +98,79 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf> {
     Ok(root.join(rel))
 }
 
+/// Folders with the keys, passwords and logs of BreakDesk itself. A remote session never lists,
+/// reads or writes them: whoever copied the device key could answer in its place.
+#[derive(Clone, Debug, Default)]
+pub struct Protected(Vec<PathBuf>);
+
+impl Protected {
+    /// `extra` plus the usual places of this computer: the app, its server and its service.
+    pub fn of_this_computer(extra: Option<&Path>) -> Self {
+        let mut v: Vec<PathBuf> = extra.map(Path::to_path_buf).into_iter().collect();
+        if cfg!(windows) {
+            v.extend(dirs::config_dir().map(|d| d.join("br.com.breakdesk.app")));
+            v.extend(dirs::data_local_dir().map(|d| d.join("BreakDesk")));
+            v.extend(std::env::var_os("ProgramData").map(|d| PathBuf::from(d).join("BreakDesk")));
+        }
+        Self(v)
+    }
+
+    /// Is `path` one of the folders, or inside one? Compares the folders themselves and not the
+    /// text, so links, short names (`BREAKD~1`), letter case and `\\localhost\C$` do not get around it.
+    pub fn covers(&self, path: &Path) -> bool {
+        let ids: Vec<_> = self
+            .0
+            .iter()
+            .filter_map(|p| same_file::Handle::from_path(p).ok())
+            .collect();
+        if ids.is_empty() {
+            return false;
+        }
+        // A path that does not exist yet is judged by the folder it would be created in.
+        let real = path
+            .ancestors()
+            .find_map(|a| std::fs::canonicalize(a).ok())
+            .unwrap_or_else(|| path.to_path_buf());
+        let covered = real
+            .ancestors()
+            .filter_map(|a| same_file::Handle::from_path(a).ok())
+            .any(|h| ids.contains(&h));
+        covered
+    }
+
+    fn check(&self, path: &Path) -> Result<()> {
+        if self.covers(path) {
+            return Err(anyhow!("pasta protegida do BreakDesk"));
+        }
+        Ok(())
+    }
+
+    /// Cheap test for the children of a folder already checked.
+    fn covers_child(&self, child: &Path) -> bool {
+        self.0.iter().any(|p| {
+            p.file_name()
+                .zip(child.file_name())
+                .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+        }) && self.covers(child)
+    }
+}
+
+/// Tells Windows that a file came from another computer, as browsers do: opening a program then
+/// goes through SmartScreen, and Office opens documents in protected view.
+pub fn mark_as_received(path: &Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        // Not every file system has streams (e.g. FAT pen drives): the file is still delivered.
+        if let Err(e) = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            tracing::debug!("zone identifier: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
 /// Returns `path` or `name (1).ext`, `name (2).ext`, … if it already exists.
 pub fn unique_path(path: &Path) -> PathBuf {
     if !path.exists() {
@@ -180,7 +253,7 @@ pub fn roots() -> Vec<DirEntry> {
     v
 }
 
-pub fn list_dir(path: &str) -> Result<Listing> {
+pub fn list_dir(path: &str, protected: &Protected) -> Result<Listing> {
     if path.trim().is_empty() {
         return Ok(Listing {
             path: String::new(),
@@ -192,9 +265,13 @@ pub fn list_dir(path: &str) -> Result<Listing> {
     if !p.is_absolute() {
         return Err(anyhow!("path must be absolute"));
     }
+    protected.check(&p)?;
     let mut entries = vec![];
     for e in std::fs::read_dir(&p)? {
         let Ok(e) = e else { continue };
+        if protected.covers_child(&e.path()) {
+            continue;
+        }
         let Ok(md) = e.metadata() else { continue };
         let modified = md
             .modified()
@@ -236,7 +313,8 @@ pub struct PlannedFile {
 }
 
 /// Expands a file or folder into the files to send; folder contents keep the folder name as prefix.
-pub fn plan_get(path: &Path) -> Result<Vec<PlannedFile>> {
+pub fn plan_get(path: &Path, protected: &Protected) -> Result<Vec<PlannedFile>> {
+    protected.check(path)?;
     let md = std::fs::metadata(path)?;
     let name = path
         .file_name()
@@ -258,6 +336,9 @@ pub fn plan_get(path: &Path) -> Result<Vec<PlannedFile>> {
         for e in rd.flatten() {
             let Ok(ft) = e.file_type() else { continue };
             let child_rel = format!("{rel}/{}", e.file_name().to_string_lossy());
+            if ft.is_dir() && protected.covers_child(&e.path()) {
+                continue;
+            }
             if ft.is_dir() {
                 stack.push((e.path(), child_rel));
             } else if ft.is_file() {
@@ -342,24 +423,73 @@ mod tests {
 
     #[test]
     fn listing_and_plan() {
+        let none = Protected::default();
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("pasta/sub")).unwrap();
         std::fs::write(d.path().join("pasta/a.txt"), b"hello").unwrap();
         std::fs::write(d.path().join("pasta/sub/b.bin"), vec![0u8; 100]).unwrap();
         std::fs::write(d.path().join("z.txt"), b"z").unwrap();
-        let l = list_dir(d.path().to_str().unwrap()).unwrap();
+        let l = list_dir(d.path().to_str().unwrap(), &none).unwrap();
         assert_eq!(l.entries[0].name, "pasta");
         assert!(l.entries[0].is_dir);
         assert_eq!(l.entries[1].size, 1);
-        assert!(list_dir("relative/path").is_err());
-        assert!(!list_dir("").unwrap().entries.is_empty());
-        let plan = plan_get(&d.path().join("pasta")).unwrap();
+        assert!(list_dir("relative/path", &none).is_err());
+        assert!(!list_dir("", &none).unwrap().entries.is_empty());
+        let plan = plan_get(&d.path().join("pasta"), &none).unwrap();
         assert_eq!(
             plan.iter().map(|p| p.rel_path.as_str()).collect::<Vec<_>>(),
             vec!["pasta/a.txt", "pasta/sub/b.bin"]
         );
         assert_eq!(plan[1].size, 100);
-        let single = plan_get(&d.path().join("z.txt")).unwrap();
+        let single = plan_get(&d.path().join("z.txt"), &none).unwrap();
         assert_eq!(single[0].rel_path, "z.txt");
+    }
+
+    #[test]
+    fn own_folders_are_out_of_reach_by_any_name() {
+        let d = tempfile::tempdir().unwrap();
+        let own = d.path().join("dados/BreakDesk");
+        std::fs::create_dir_all(own.join("db")).unwrap();
+        std::fs::write(own.join("device.key"), b"segredo").unwrap();
+        std::fs::write(d.path().join("dados/nota.txt"), b"ok").unwrap();
+        // Same name somewhere else is an ordinary folder.
+        std::fs::create_dir_all(d.path().join("Downloads/BreakDesk")).unwrap();
+        std::fs::write(d.path().join("Downloads/BreakDesk/x"), b"x").unwrap();
+        let p = Protected(vec![own.clone(), d.path().join("nunca-existiu")]);
+
+        let dir = |x: &str| d.path().join(x);
+        for x in [
+            "dados/BreakDesk",
+            "dados/BreakDesk/device.key",
+            "dados/BreakDesk/db",
+            "dados/BreakDesk/novo/arquivo",
+            "Downloads/../dados/BreakDesk/device.key",
+        ] {
+            assert!(p.covers(&dir(x)), "{x}");
+        }
+        for x in ["dados", "dados/nota.txt", "Downloads/BreakDesk/x", "novo"] {
+            assert!(!p.covers(&dir(x)), "{x}");
+        }
+        assert!(list_dir(own.to_str().unwrap(), &p).is_err());
+        assert!(plan_get(&own.join("device.key"), &p).is_err());
+        let names = |x: &str| -> Vec<_> {
+            let l = list_dir(dir(x).to_str().unwrap(), &p).unwrap();
+            l.entries.into_iter().map(|e| e.name).collect()
+        };
+        assert_eq!(names("dados"), ["nota.txt"]);
+        assert_eq!(names("Downloads"), ["BreakDesk"]);
+        // Copying the parent folder leaves it out.
+        let copied: Vec<_> = plan_get(d.path(), &p)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.abs.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(copied, ["x", "nota.txt"]);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&own, dir("atalho")).unwrap();
+            assert!(p.covers(&dir("atalho/device.key")));
+            assert!(list_dir(dir("atalho").to_str().unwrap(), &p).is_err());
+        }
     }
 }

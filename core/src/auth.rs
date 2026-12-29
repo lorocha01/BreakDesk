@@ -26,6 +26,43 @@ pub fn hash_password(password: &str) -> anyhow::Result<String> {
         .map_err(|e| anyhow::anyhow!("argon2: {e}"))
 }
 
+/// Why a permanent password is too easy to guess, if it is. It opens this computer from anywhere.
+pub fn weak_password(password: &str) -> Option<&'static str> {
+    const COMMON: [&str; 14] = [
+        "breakdesk",
+        "breakup",
+        "password",
+        "qwerty",
+        "qwertyuiop",
+        "asdfghjkl",
+        "senha",
+        "mudar",
+        "admin",
+        "administrador",
+        "suporte",
+        "brasil",
+        "abcdefgh",
+        "iloveyou",
+    ];
+    if password.chars().count() < 8 {
+        return Some("A senha deve ter pelo menos 8 caracteres");
+    }
+    if password.trim() != password {
+        return Some("A senha não pode começar nem terminar com espaço");
+    }
+    let lower = password.to_lowercase();
+    if !lower.chars().any(char::is_alphabetic) || lower.chars().all(char::is_alphabetic) {
+        return Some("Misture letras com números ou símbolos na senha");
+    }
+    let distinct: std::collections::HashSet<char> = lower.chars().collect();
+    // "Senha123", "breakdesk2026!": a well-known word and little else.
+    let word: String = lower.chars().filter(|c| c.is_alphabetic()).collect();
+    if distinct.len() < 5 || COMMON.contains(&word.as_str()) {
+        return Some("Essa senha é fácil de adivinhar. Escolha outra");
+    }
+    None
+}
+
 pub fn verify_password(phc: &str, password: &str) -> bool {
     match PasswordHash::new(phc) {
         Ok(h) => Argon2::default()
@@ -258,13 +295,21 @@ pub enum AuthOutcome {
 #[derive(Default)]
 struct Entry {
     failures: u32,
+    /// Already proved a password: not affected by the mistakes of others.
+    known: bool,
     blocked_until: Option<Instant>,
 }
 
-/// Tracks failed password attempts per viewer device id. Shared across sessions.
+/// Wrong passwords, from any device, that pause access by password for devices that never got it
+/// right here. New IDs are free, so the limit per device alone would not stop whoever keeps making them.
+pub const MAX_FAILURES_ALL: usize = 20;
+
+/// Tracks failed password attempts per viewer device id, and of all of them together. Shared
+/// across sessions.
 #[derive(Default)]
 pub struct AuthGuard {
     entries: Mutex<HashMap<String, Entry>>,
+    recent: Mutex<Vec<Instant>>,
 }
 
 impl AuthGuard {
@@ -278,10 +323,18 @@ impl AuthGuard {
 
     fn blocked_remaining_at(&self, viewer_id: &str, now: Instant) -> Option<Duration> {
         let map = self.entries.lock();
-        map.get(viewer_id)
+        let entry = map.get(viewer_id);
+        let own = entry
             .and_then(|e| e.blocked_until)
             .filter(|until| *until > now)
-            .map(|until| until - now)
+            .map(|until| until - now);
+        if own.is_some() || entry.is_some_and(|e| e.known) {
+            return own;
+        }
+        let mut recent = self.recent.lock();
+        recent.retain(|t| now.saturating_duration_since(*t) < BLOCK_FOR);
+        let nth = recent.len().checked_sub(MAX_FAILURES_ALL)?;
+        Some(BLOCK_FOR - now.saturating_duration_since(recent[nth]))
     }
 
     pub fn check(&self, viewer_id: &str, creds: &Credentials, password: &str) -> AuthOutcome {
@@ -311,8 +364,10 @@ impl AuthGuard {
         }
         if let Some(kind) = ok {
             e.failures = 0;
+            e.known = true;
             return AuthOutcome::Ok { kind };
         }
+        self.recent.lock().push(now);
         e.failures += 1;
         if e.failures >= MAX_FAILURES {
             e.blocked_until = Some(now + BLOCK_FOR);
@@ -464,5 +519,51 @@ mod tests {
             g.check_at("v", &h, "x", t),
             AuthOutcome::Denied { attempts_left: 4 }
         );
+    }
+
+    #[test]
+    fn many_new_devices_guessing_are_stopped_together() {
+        let g = AuthGuard::new();
+        let h = Credentials {
+            temp: Some("abcd2345".into()),
+            ..Default::default()
+        };
+        let ok = AuthOutcome::Ok {
+            kind: PasswordKind::Temporary,
+        };
+        let t = Instant::now();
+        assert_eq!(g.check_at("conhecido", &h, "abcd2345", t), ok);
+        for i in 0..MAX_FAILURES_ALL {
+            let r = g.check_at(&format!("novo-{i}"), &h, "errada", t);
+            assert_eq!(r, AuthOutcome::Denied { attempts_left: 4 }, "{i}");
+        }
+        // Another new ID does not get a try, not even with the right password.
+        let blocked = AuthOutcome::Blocked {
+            remaining: BLOCK_FOR,
+        };
+        assert_eq!(g.check_at("mais-um", &h, "abcd2345", t), blocked);
+        // Who got in before still does, and everyone does after the pause.
+        assert_eq!(g.check_at("conhecido", &h, "abcd2345", t), ok);
+        let later = t + BLOCK_FOR + Duration::from_secs(1);
+        assert_eq!(g.check_at("mais-um", &h, "abcd2345", later), ok);
+    }
+
+    #[test]
+    fn easy_permanent_passwords_are_refused() {
+        for bad in [
+            "curta1",
+            "12345678",
+            "2026-12-29",
+            "senhasenha",
+            "Senha123",
+            "breakdesk2026!",
+            "aaaa1111",
+            " espaco1x",
+        ] {
+            assert!(weak_password(bad).is_some(), "{bad}");
+        }
+        for good in ["cavalo bateria grampo", "Tr0vão-azul", "k7m2xq9p"] {
+            assert_eq!(weak_password(good), None, "{good}");
+        }
     }
 }

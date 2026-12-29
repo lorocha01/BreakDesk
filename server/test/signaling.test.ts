@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { api, newDevice, sleep, startServer, WsClient, type TestDevice, type TestServer } from './helpers.js';
 
@@ -6,7 +7,7 @@ const clients: WsClient[] = [];
 const PERMS = { input: true, files: false, chat: true };
 
 beforeAll(async () => {
-  srv = await startServer({ pendingTimeoutMs: 400, peerGraceMs: 400, metricsMinIntervalMs: 50 });
+  srv = await startServer({ pendingTimeoutMs: 400, peerGraceMs: 400, metricsMinIntervalMs: 250 });
 });
 afterAll(async () => {
   clients.forEach((c) => c.close());
@@ -125,9 +126,9 @@ describe('métricas de qualidade da sessão', () => {
 
     vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 20, lossPct: 0, jitterMs: 2, bytesReceived: 1000 } });
     vws.send({ type: 'metrics', sessionId, metrics: { route: 'p2p', rttMs: 500 } }); // rajada: descartada
-    await sleep(80);
+    await sleep(300);
     vws.send({ type: 'metrics', sessionId, metrics: { route: 'relay', relayProtocol: 'tls', rttMs: 40, lossPct: 2, jitterMs: 4, bytesReceived: 5000 } });
-    await sleep(80);
+    await sleep(300);
     vws.send({ type: 'metrics', sessionId, metrics: { route: 'relay', relayProtocol: null, rttMs: null, bytesReceived: 4000 } });
     await sleep(100);
     vws.send({ type: 'end', sessionId });
@@ -333,5 +334,67 @@ describe('relay local (PC como servidor)', () => {
       open.forEach((c) => c.close());
       await s.close();
     }
+  });
+});
+
+describe('robustez contra abuso', () => {
+  /** Pedido de upgrade cru: `fetch` e `ws` não deixam mandar endereços malformados. */
+  const raw = (path: string) =>
+    new Promise<string>((resolve, reject) => {
+      const { hostname, port } = new URL(srv.base);
+      const s = net.connect(Number(port), hostname, () => s.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`));
+      let out = '';
+      s.on('data', (d) => (out += d)).on('close', () => resolve(out)).on('error', reject);
+    });
+
+  it('endereço malformado no upgrade não derruba o servidor', async () => {
+    for (const path of ['//', '//[', '/ws/../x', 'http://']) expect(await raw(path)).toContain('404');
+    expect((await api(srv.base, 'GET', '/healthz')).status).toBe(200);
+  });
+
+  it('desconecta quem inunda o servidor de mensagens, sem afetar os outros', async () => {
+    const s = await startServer({ messagesPerSecond: 5 });
+    try {
+      const [bad, good] = [await newDevice(s.base), await newDevice(s.base)];
+      const [b, g] = [await WsClient.open(s.wsBase, bad.token), await WsClient.open(s.wsBase, good.token)];
+      const closed = new Promise<number>((r) => b.ws.on('close', r));
+      for (let i = 0; i < 80; i++) b.send({ type: 'ping', ts: i });
+      expect(await closed).toBe(4429);
+      g.send({ type: 'ping', ts: 7 });
+      expect((await g.next('pong')).ts).toBe(7);
+      g.close();
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('auditoria enviada pelos dispositivos tem limite de quantidade e de tamanho', async () => {
+    const s = await startServer({ auditPerMinute: 3 });
+    try {
+      const d = await newDevice(s.base);
+      const c = await WsClient.open(s.wsBase, d.token);
+      c.send({ type: 'audit', event: 'grande', detail: { x: 'a'.repeat(5000) } });
+      for (let i = 0; i < 5; i++) c.send({ type: 'audit', event: 'repetido', detail: { i } });
+      c.send({ type: 'ping', ts: 1 });
+      await c.next('pong');
+      const { events } = (await api(s.base, 'GET', '/api/v1/audit', undefined, d.token)).body;
+      expect(events.find((e: any) => e.event === 'client.grande').detail).toEqual({ truncated: true });
+      expect(events.filter((e: any) => e.event === 'client.repetido')).toHaveLength(2);
+      c.close();
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('quem pede acesso não descobre o IP do computador; quem é procurado vê quem tentou', async () => {
+    const { viewer, host, vws, hws } = await pair();
+    const { sessionId } = await request(vws, hws, host.deviceId);
+    hws.send({ type: 'reject', sessionId });
+    await vws.next('session_ended', (m) => m.sessionId === sessionId);
+    await sleep(100);
+    const seen = async (d: TestDevice) =>
+      Object.fromEntries((await api(srv.base, 'GET', '/api/v1/audit', undefined, d.token)).body.events.filter((e: any) => e.sessionId === sessionId).map((e: any) => [e.event, e.ip]));
+    expect(await seen(viewer)).toEqual({ connect_request: '127.0.0.1', session_rejected: null });
+    expect(await seen(host)).toEqual({ connect_request: '127.0.0.1', session_rejected: '127.0.0.1' });
   });
 });

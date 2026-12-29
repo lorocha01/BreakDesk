@@ -142,6 +142,17 @@ válidas por 6 h. Nenhuma senha fixa de TURN é distribuída aos clientes.
 O relay é proibido para faixas privadas/loopback (`denied-peer-ip`) para evitar
 que o TURN seja usado para acessar a rede interna do servidor.
 
+## Primeira conta (administrador)
+
+Só pode ser criada de dentro do servidor. Na pasta `infra/` da VPS:
+
+```bash
+docker compose exec server node -e '
+const [email, password, displayName] = process.argv.slice(1);
+fetch("http://127.0.0.1:8080/api/v1/auth/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, displayName }) })
+  .then(async (r) => console.log(r.status, (await r.json()).user?.role ?? "recusado"));' voce@exemplo.com 'uma-senha-longa' 'Seu nome'
+```
+
 ## Operação
 
 - Backup do banco: `docker compose exec postgres pg_dump -U breakdesk breakdesk > backup.sql`

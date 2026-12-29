@@ -1,0 +1,10 @@
+# `cargo audit`: falhas conhecidas sem correção utilizável, revistas em 2026-12-29.
+[advisories]
+ignore = [
+  # curve25519-dalek 4.1.3: só atinge quem compila com o Rust nightly; aqui é a versão estável
+  # fixada em rust-toolchain.toml. A correção (5.x) depende de webrtc-rs atualizar.
+  "RUSTSEC-2026-0620",
+  # crypto-bigint 0.5: variação de tempo no ECDSA do DTLS do webrtc-rs, que ainda não aceita a 0.7.
+  # A chave é criada para cada conexão e descartada no fim, sem tempo para medições repetidas.
+  "RUSTSEC-2026-0387",
+]

@@ -7,3 +7,9 @@ release/
 *.log
 .env
 breakdesk-hostd-data/
+# Segredos: chave do dispositivo, senhas, configuração do servidor e chave que assina as versões
+*.key
+!**/testdata/**
+secrets.json
+server/dados/
+CHAVE-PRIVADA*

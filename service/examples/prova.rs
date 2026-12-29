@@ -18,6 +18,7 @@ mod windows_only {
 
     use breakdesk_core::capture::{open_capturer, Frame};
     use breakdesk_core::convert::PixelOrder;
+    use breakdesk_core::files;
     use breakdesk_core::identity::Identity;
     use breakdesk_core::input::{InputCmd, InputHandle};
     use breakdesk_core::ipc::{Comeback, ServiceMsg, Unattended};
@@ -122,6 +123,48 @@ mod windows_only {
         if !ok {
             std::process::exit(1);
         }
+
+        ok &= wait(
+            "arquivo recebido fica marcado como vindo de fora",
+            1,
+            || {
+                let f = std::env::temp_dir().join("prova-recebido.txt");
+                std::fs::write(&f, b"x").unwrap();
+                files::mark_as_received(&f);
+                let zone = std::fs::read_to_string(format!("{}:Zone.Identifier", f.display()));
+                zone.is_ok_and(|z| z.contains("ZoneId=3")) && std::fs::read(&f).unwrap() == b"x"
+            },
+        );
+        ok &= wait("pastas do BreakDesk fora do alcance da sessão", 1, || {
+            let own = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").unwrap());
+            let server = own.join("BreakDesk").join("Servidor");
+            std::fs::create_dir_all(&server).unwrap();
+            let p = files::Protected::of_this_computer(None);
+            let full = server.display().to_string();
+            // Outra grafia, prefixo longo, pasta compartilhada do disco e atalho de pasta.
+            let link = std::env::temp_dir().join("prova-atalho");
+            let _ = std::fs::remove_dir(&link);
+            let _ = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([&link, &server])
+                .output();
+            let names = [
+                full.clone(),
+                full.to_uppercase(),
+                format!(r"\\?\{full}"),
+                full.replacen("C:", r"\\localhost\C$", 1),
+                format!(r"{full}\config.json"),
+                link.display().to_string(),
+            ];
+            let mut all = true;
+            for n in &names {
+                let covered = p.covers(std::path::Path::new(n));
+                println!("  {covered}: {n}");
+                all &= covered;
+            }
+            let _ = std::fs::remove_dir(&link);
+            all && !p.covers(&own) && !p.covers(&std::env::temp_dir())
+        });
 
         let key = Identity::from_seed([7; 32]).export();
         ok &= wait("recebe a configuração", 1, || {

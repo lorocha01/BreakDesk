@@ -171,6 +171,8 @@ pub(crate) struct Inner {
     cfg: HostConfig,
     events: Arc<dyn HostEvents>,
     permissions: Mutex<Permissions>,
+    /// Folders this session never touches (keys and passwords of BreakDesk).
+    protected: crate::files::Protected,
     authorized: AtomicBool,
     /// Authorized by the owner on screen: survives a peer re-creation (viewer reload).
     approved_by_click: AtomicBool,
@@ -224,6 +226,9 @@ impl HostSession {
         let authorized = cfg.mode == SessionMode::Attended;
         let inner = Arc::new(Inner {
             permissions: Mutex::new(cfg.permissions),
+            protected: crate::files::Protected::of_this_computer(
+                cfg.store.as_ref().map(|s| s.dir()),
+            ),
             cfg,
             events,
             authorized: AtomicBool::new(authorized),

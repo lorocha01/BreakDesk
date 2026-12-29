@@ -107,7 +107,14 @@ export class HostController {
         state: 'active' | 'done' | 'cancelled' | 'error';
         message?: string;
       }) => {
-        if (getApp().host?.sessionId !== p.sessionId) return;
+        const h = getApp().host;
+        if (h?.sessionId !== p.sessionId) return;
+        // Cópia de arquivos daqui para fora: avisa já no começo, com ou sem a janela aberta.
+        if (p.direction === 'download' && !h.transfers.some((x) => x.id === `h${p.id}`) && p.state === 'active') {
+          const body = t.notif.filesCopiedBy(h.peer.name || h.peer.deviceId, p.name);
+          notify('warning', t.notif.filesCopied, body);
+          if (!h.transfers.some((x) => x.direction === 'download')) this.platform.notify(t.notif.filesCopied, body);
+        }
         patchHost((x) => ({
           transfers: upsertTransfer(x.transfers, {
             id: `h${p.id}`,

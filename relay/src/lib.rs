@@ -6,8 +6,9 @@
 //! - **Uma porta só no roteador.** Os endereços de relay anunciados usam o IP público, mas o
 //!   tráfego entre duas alocações deste relay é entregue internamente (loopback). Não depende
 //!   de *hairpin NAT* nem de encaminhar uma faixa de portas.
-//! - **Sem acesso à rede interna.** Destinos privados, loopback e o próprio IP público (fora
-//!   das alocações ativas) são descartados.
+//! - **Só entre duas alocações.** Qualquer outro destino, da rede interna ou da internet, é
+//!   descartado: quem consegue uma credencial não usa o relay para atacar terceiros com o IP
+//!   desta casa. Não faz falta, porque numa sessão os dois lados recebem credenciais.
 //! - **Robustez.** Erros transitórios de UDP (no Windows, `WSAECONNRESET` e `WSAEMSGSIZE`)
 //!   encerrariam o laço de leitura do crate; aqui são ignorados.
 //! - **Limites** de alocações (total e por dispositivo) e de requisições.
@@ -77,24 +78,6 @@ impl AuthHandler for RestAuth {
         let password = rest_password(&self.secret, username);
         Ok(generate_auth_key(username, &self.realm, &password))
     }
-}
-
-/// Só endereços roteáveis na internet (mesmas faixas negadas em `infra/coturn/turnserver.conf`).
-pub fn is_public_ipv4(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    !(a == 0
-        || a == 10
-        || a == 127
-        || (a == 100 && (64..128).contains(&b))
-        || (a == 169 && b == 254)
-        || (a == 172 && (16..32).contains(&b))
-        || (a == 192 && b == 0 && (c == 0 || c == 2))
-        || (a == 192 && b == 88 && c == 99)
-        || (a == 192 && b == 168)
-        || (a == 198 && (b == 18 || b == 19))
-        || (a == 198 && b == 51 && c == 100)
-        || (a == 203 && b == 0 && c == 113)
-        || a >= 224)
 }
 
 /// Recebe ignorando erros transitórios (ver documentação do módulo).
@@ -236,26 +219,14 @@ impl RelaySocket {
         let IpAddr::V4(ip) = target.ip() else {
             return None;
         };
-        if ip == self.public_ip {
-            return self
-                .active
-                .lock()
-                .contains(&target.port())
-                .then(|| SocketAddr::from((Ipv4Addr::LOCALHOST, target.port())));
-        }
-        (is_public_ipv4(ip) && target.port() != 0).then_some(target)
+        (ip == self.public_ip && self.active.lock().contains(&target.port()))
+            .then(|| SocketAddr::from((Ipv4Addr::LOCALHOST, target.port())))
     }
 
     /// Origem como o par a conhece, ou `None` se o pacote deve ser descartado.
     fn source(&self, from: SocketAddr) -> Option<SocketAddr> {
-        if from.ip().is_loopback() {
-            return self
-                .active
-                .lock()
-                .contains(&from.port())
-                .then(|| SocketAddr::from((self.public_ip, from.port())));
-        }
-        Some(from)
+        (from.ip().is_loopback() && self.active.lock().contains(&from.port()))
+            .then(|| SocketAddr::from((self.public_ip, from.port())))
     }
 }
 
@@ -303,7 +274,7 @@ impl RelayAddressGenerator for Generator {
         if !use_ipv4 {
             return Err(turn::Error::Other("somente IPv4".into()));
         }
-        let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, requested_port)).await?;
+        let sock = UdpSocket::bind((Ipv4Addr::LOCALHOST, requested_port)).await?;
         let port = sock.local_addr()?.port();
         {
             let mut active = self.active.lock();
@@ -446,34 +417,6 @@ mod tests {
         assert_eq!(parse_username("100:123456789", 99), Some("123456789"));
         for bad in ["100:123456789", "101:", "101", "x:123456789", ""] {
             assert_eq!(parse_username(bad, 100), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn private_ranges_are_not_public() {
-        for ip in [
-            "0.0.0.0",
-            "10.1.2.3",
-            "100.64.0.1",
-            "127.0.0.1",
-            "169.254.169.254",
-            "172.16.0.1",
-            "172.31.255.255",
-            "192.168.0.1",
-            "198.18.0.1",
-            "224.0.0.1",
-            "255.255.255.255",
-        ] {
-            assert!(!is_public_ipv4(ip.parse().unwrap()), "{ip}");
-        }
-        for ip in [
-            "1.1.1.1",
-            "100.63.0.1",
-            "100.128.0.1",
-            "172.32.0.1",
-            "177.10.20.30",
-        ] {
-            assert!(is_public_ipv4(ip.parse().unwrap()), "{ip}");
         }
     }
 

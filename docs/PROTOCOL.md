@@ -31,7 +31,7 @@ Autenticação do dispositivo = desafio/resposta assinado.
 | GET | `/ice` | device | → `{iceServers:[{urls, username?, credential?}], ttl}` |
 | GET | `/sessions?limit=50` | device | → `{sessions:[SessionRow]}` |
 | GET | `/audit?limit=100` | device | → `{events:[AuditRow]}` |
-| POST | `/auth/register` | — | `{email, password (≥10), displayName}` → 201 `{user, token}`. A 1ª conta do servidor vira `admin`; depois disso só com `ALLOW_SELF_REGISTER=true` (entra como `technician`), senão 403 `REGISTRATION_CLOSED` |
+| POST | `/auth/register` | — | `{email, password (≥10), displayName}` → 201 `{user, token}`. A 1ª conta do servidor vira `admin` e só é aceita do próprio computador do servidor (senão 403 `SETUP_LOCAL_ONLY`); depois disso só com `ALLOW_SELF_REGISTER=true` (entra como `technician`), senão 403 `REGISTRATION_CLOSED` |
 | POST | `/auth/login` | — | `{email, password}` → `{user, token}` (bloqueio: 5 falhas/15 min por e-mail+IP → 429; conta desativada → 403 `ACCOUNT_DISABLED`) |
 | GET | `/me` | user | → `{user}` |
 | POST | `/account/devices/link` | device | `{userToken}` → `{ok:true}` |

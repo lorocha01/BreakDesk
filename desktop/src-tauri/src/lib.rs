@@ -392,11 +392,8 @@ async fn security_set_permanent_password(
     state: State<'_, AppState>,
     password: String,
 ) -> CmdResult<Settings> {
-    if password.chars().count() < 8 {
-        return Err("A senha deve ter pelo menos 8 caracteres".into());
-    }
-    if password.trim() != password {
-        return Err("A senha não pode começar nem terminar com espaço".into());
+    if let Some(why) = breakdesk_core::auth::weak_password(&password) {
+        return Err(why.into());
     }
     let hash = tokio::task::spawn_blocking(move || hash_password(&password))
         .await
@@ -669,6 +666,8 @@ async fn dl_write(request: tauri::ipc::Request<'_>, state: State<'_, AppState>) 
 fn dl_close(state: State<'_, AppState>, id: u32, file_index: u32) -> CmdResult<()> {
     if let Some(mut f) = state.downloads.lock().remove(&(id, file_index)) {
         f.file.flush().map_err(err)?;
+        drop(f.file);
+        breakdesk_core::files::mark_as_received(&f.path);
     }
     Ok(())
 }

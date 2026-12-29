@@ -1,5 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDb } from '../src/db.js';
+import { isLocalNetwork } from '../src/discovery.js';
+import { clientIp } from '../src/net.js';
+import { purgeOld } from '../src/retention.js';
 import { api, newDevice, newKeyPair, startServer, type TestServer } from './helpers.js';
 
 let srv: TestServer;
@@ -120,6 +124,17 @@ const email = `ana.${Date.now()}@exemplo.com`;
 let userToken = '';
 
 describe('contas de usuário', () => {
+  it('a primeira conta (administradora) só pode ser criada no próprio computador do servidor', async () => {
+    const body = JSON.stringify({ email: 'invasor@exemplo.com', password: 'senha-forte-123', displayName: 'X' });
+    // Como chega pelo proxy HTTPS: conexão local com o IP de quem está na internet.
+    const r = await fetch(`${srv.base}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '177.10.20.30' },
+      body,
+    });
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).toBe('SETUP_LOCAL_ONLY');
+  });
 
   it('a primeira conta vira administradora; depois o cadastro fecha', async () => {
     const r = await api(srv.base, 'POST', '/api/v1/auth/register', { email: email.toUpperCase(), password: 'senha-forte-123', displayName: 'Ana' });
@@ -165,6 +180,20 @@ describe('contas de usuário', () => {
     expect(list.body.devices.map((x: any) => x.deviceId)).toContain(d.deviceId);
     expect((await api(srv.base, 'DELETE', `/api/v1/account/devices/${d.deviceId}`, undefined, userToken)).status).toBe(200);
     expect((await api(srv.base, 'DELETE', `/api/v1/account/devices/${d.deviceId}`, undefined, userToken)).status).toBe(404);
+  });
+
+  it('tentativas simultâneas e e-mails variados não escapam do limite de login', async () => {
+    const s = await startServer({ loginMaxFailuresPerIp: 8 });
+    const login = (e: string) => api(s.base, 'POST', '/api/v1/auth/login', { email: e, password: 'errada-xxxxx' }).then((r) => r.status);
+    try {
+      const burst = await Promise.all(Array.from({ length: 12 }, () => login('alvo@exemplo.com')));
+      expect(burst.filter((c) => c === 401)).toHaveLength(5);
+      const spray = [];
+      for (let i = 0; i < 6; i++) spray.push(await login(`pessoa${i}@exemplo.com`));
+      expect(spray).toEqual([401, 401, 401, 429, 429, 429]);
+    } finally {
+      await s.close();
+    }
   });
 
   it('bloqueia após 5 falhas de login (mesmo com a senha correta depois)', async () => {
@@ -279,5 +308,48 @@ describe('limite de registro por IP', () => {
     } finally {
       await s.close();
     }
+  });
+});
+
+describe('privacidade', () => {
+  it('consulta de dispositivos tem limite: não dá para varrer os IDs', async () => {
+    const s = await startServer();
+    try {
+      const d = await newDevice(s.base);
+      const codes = await Promise.all(Array.from({ length: 70 }, () => api(s.base, 'GET', `/api/v1/devices/${d.deviceId}/public`, undefined, d.token).then((r) => r.status)));
+      expect(codes.filter((c) => c === 200)).toHaveLength(60);
+      expect(codes.filter((c) => c === 429)).toHaveLength(10);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('apaga auditoria e histórico antigos, e só eles', async () => {
+    const db = createDb(process.env.DATABASE_URL!);
+    try {
+      await db.query("INSERT INTO audit_log (at, event, ip) VALUES (now() - interval '191 days', 'teste.velho', '1.2.3.4'), (now() - interval '189 days', 'teste.recente', '1.2.3.4')");
+      await purgeOld(db, 190);
+      const left = await db.query<{ event: string }>("SELECT event FROM audit_log WHERE event LIKE 'teste.%'");
+      expect(left.rows.map((r) => r.event)).toEqual(['teste.recente']);
+    } finally {
+      await db.query("DELETE FROM audit_log WHERE event LIKE 'teste.%'");
+      await db.end();
+    }
+  });
+
+  it('a descoberta só responde à rede local', () => {
+    for (const ip of ['192.168.0.10', '10.1.2.3', '172.20.0.1', '127.0.0.1']) expect(isLocalNetwork(ip), ip).toBe(true);
+    for (const ip of ['177.10.20.30', '172.32.0.1', '8.8.8.8']) expect(isLocalNetwork(ip), ip).toBe(false);
+  });
+
+  it('só um proxy confiável pode dizer qual é o IP do cliente', () => {
+    const req = (peer: string, xf?: string) => ({ socket: { remoteAddress: peer }, headers: xf ? { 'x-forwarded-for': xf } : {} }) as any;
+    const ip = (trustProxy: boolean | string, peer: string, xf?: string) => clientIp({ trustProxy }, req(peer, xf));
+    expect(ip('127.0.0.1', '::ffff:127.0.0.1', '177.10.20.30')).toBe('177.10.20.30');
+    expect(ip('127.0.0.1', '192.168.0.9', '1.1.1.1')).toBe('192.168.0.9');
+    expect(ip('127.0.0.1', '127.0.0.1', '1.1.1.1, 177.10.20.30')).toBe('177.10.20.30');
+    expect(ip('10.0.0.0/8', '10.0.0.2', '177.10.20.30, 10.0.0.3')).toBe('177.10.20.30');
+    expect(ip(false, '127.0.0.1', '1.1.1.1')).toBe('127.0.0.1');
+    expect(ip(true, '172.18.0.4', '177.10.20.30')).toBe('177.10.20.30');
   });
 });

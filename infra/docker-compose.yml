@@ -39,6 +39,7 @@ services:
       TRUST_PROXY: "true"
       MIGRATE_ON_START: "true"
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      RETENTION_DAYS: ${RETENTION_DAYS:-190}
     expose: ["8080"]
     networks: [backend, edge]
 

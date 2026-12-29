@@ -7,6 +7,8 @@ import { z } from 'zod';
 import type { Audit } from './audit.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
+import { clientIp } from './net.js';
+import { SlidingWindowLimiter } from './ratelimit.js';
 import type { Tokens } from './tokens.js';
 import { accumulate, MetricsSchema, metricsParams, UPDATE_METRICS_SQL, type MetricsAcc } from './sessionMetrics.js';
 import { iceServersFor, lanTurnUrl } from './turn.js';
@@ -43,6 +45,9 @@ interface Conn {
   lanTurn: string | null;
   lastSeen: number;
   replaced: boolean;
+  /** Saldo de mensagens (balde furado) e quando foi calculado. */
+  budget: number;
+  budgetAt: number;
   queue: Promise<void>;
 }
 
@@ -60,6 +65,9 @@ interface Session {
 
 export const WS_CLOSE_REPLACED = 4001;
 export const WS_CLOSE_UNAUTHORIZED = 4401;
+export const WS_CLOSE_FLOOD = 4429;
+/** Tamanho máximo do `detail` de um evento de auditoria enviado por um dispositivo. */
+const MAX_AUDIT_DETAIL = 2048;
 
 /* ------------------------------------------------------------- validação */
 
@@ -108,7 +116,9 @@ export class SignalingHub {
   private wss: WebSocketServer;
   private conns = new Map<string, Conn>();
   private sessions = new Map<string, Session>();
-  private connectHits = new Map<string, number[]>();
+  private connects: SlidingWindowLimiter;
+  private connectsByIp: SlidingWindowLimiter;
+  private audits: SlidingWindowLimiter;
   private heartbeat?: NodeJS.Timeout;
   private closed = false;
 
@@ -119,6 +129,10 @@ export class SignalingHub {
     private audit: Audit,
     private log: FastifyBaseLogger,
   ) {
+    this.connects = new SlidingWindowLimiter(cfg.connectPerMinute, 60_000);
+    // Registrar outro dispositivo é grátis: o endereço também tem teto (escritórios dividem um IP).
+    this.connectsByIp = new SlidingWindowLimiter(cfg.connectPerMinute * 6, 60_000);
+    this.audits = new SlidingWindowLimiter(cfg.auditPerMinute, 60_000);
     this.wss = new WebSocketServer({ noServer: true, maxPayload: cfg.maxMessageBytes });
   }
 
@@ -133,7 +147,13 @@ export class SignalingHub {
 
   attach(server: Server): void {
     server.on('upgrade', (req, socket, head) => {
-      void this.handleUpgrade(req, socket, head);
+      // Sem quem escute, um erro no socket (conexão caída) encerraria o processo inteiro.
+      const ignore = () => socket.destroy();
+      socket.on('error', ignore);
+      this.handleUpgrade(req, socket, head).catch((err) => {
+        this.log.warn({ err }, 'pedido de WebSocket recusado');
+        socket.destroy();
+      });
     });
     this.heartbeat = setInterval(() => this.beat(), this.cfg.heartbeatIntervalMs);
     this.heartbeat.unref();
@@ -146,6 +166,7 @@ export class SignalingHub {
   async close(): Promise<void> {
     this.closed = true;
     if (this.heartbeat) clearInterval(this.heartbeat);
+    for (const l of [this.connects, this.connectsByIp, this.audits]) l.close();
     for (const s of this.sessions.values()) this.clearTimers(s);
     this.sessions.clear();
     for (const c of this.conns.values()) c.ws.terminate();
@@ -155,15 +176,6 @@ export class SignalingHub {
 
   /* --------------------------------------------------------- conexão */
 
-  private clientIp(req: IncomingMessage): string {
-    if (this.cfg.trustProxy) {
-      const xf = req.headers['x-forwarded-for'];
-      const first = (Array.isArray(xf) ? xf[0] : xf)?.split(',')[0]?.trim();
-      if (first) return first;
-    }
-    return req.socket.remoteAddress ?? '';
-  }
-
   private originAllowed(req: IncomingMessage): boolean {
     const origin = req.headers.origin;
     if (!origin) return true; // clientes nativos (ex.: agente Rust) não enviam Origin
@@ -171,8 +183,9 @@ export class SignalingHub {
   }
 
   private async handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    if (url.pathname !== '/ws' || this.closed) {
+    // `new URL` lança com endereços malformados (ex.: "//"), que qualquer um pode mandar.
+    const url = URL.parse(req.url ?? '/', 'http://localhost');
+    if (url?.pathname !== '/ws' || this.closed) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
@@ -191,7 +204,7 @@ export class SignalingHub {
         ws.close(WS_CLOSE_UNAUTHORIZED, 'unauthorized');
         return;
       }
-      this.onConnection(ws, info, this.clientIp(req), lanTurnUrl(this.cfg, req));
+      this.onConnection(ws, info, clientIp(this.cfg, req), lanTurnUrl(this.cfg, req));
     });
   }
 
@@ -211,7 +224,7 @@ export class SignalingHub {
       prev.replaced = true;
       prev.ws.close(WS_CLOSE_REPLACED, 'replaced');
     }
-    const conn: Conn = { ws, deviceId: id, ip, lanTurn, lastSeen: Date.now(), replaced: false, queue: Promise.resolve() };
+    const conn: Conn = { ws, deviceId: id, ip, lanTurn, lastSeen: Date.now(), replaced: false, budget: this.cfg.messagesPerSecond * 10, budgetAt: Date.now(), queue: Promise.resolve() };
     this.conns.set(id, conn);
     void this.db.query('UPDATE devices SET last_seen_at=now() WHERE id=$1', [id]).catch(() => {});
 
@@ -238,6 +251,13 @@ export class SignalingHub {
     });
     ws.on('message', (data, isBinary) => {
       conn.lastSeen = Date.now();
+      if (!this.withinBudget(conn)) {
+        if (ws.readyState === WebSocket.OPEN) {
+          this.log.warn({ deviceId: id, ip }, 'dispositivo desconectado por excesso de mensagens');
+          ws.close(WS_CLOSE_FLOOD, 'flood');
+        }
+        return;
+      }
       if (isBinary) {
         this.send(id, { type: 'error', code: 'BAD_REQUEST', message: 'Somente mensagens JSON de texto.' }, conn);
         return;
@@ -431,6 +451,8 @@ export class SignalingHub {
         return;
       }
       case 'audit': {
+        if (!this.audits.take(me)) return;
+        const detail = msg.detail ?? {};
         const s = msg.sessionId ? this.sessions.get(msg.sessionId) : undefined;
         const party = s && (s.viewer.deviceId === me || s.host.deviceId === me) ? s : undefined;
         await this.audit.write({
@@ -439,30 +461,26 @@ export class SignalingHub {
           subjectDevice: party ? this.peerOf(party, me).deviceId : null,
           sessionId: msg.sessionId ?? null,
           ip: conn.ip,
-          detail: msg.detail ?? {},
+          detail: JSON.stringify(detail).length > MAX_AUDIT_DETAIL ? { truncated: true } : detail,
         });
         return;
       }
     }
   }
 
-  private takeConnect(deviceId: string): boolean {
+  private withinBudget(conn: Conn): boolean {
     const now = Date.now();
-    const arr = (this.connectHits.get(deviceId) ?? []).filter((t) => now - t < 60_000);
-    if (arr.length >= this.cfg.connectPerMinute) {
-      this.connectHits.set(deviceId, arr);
-      return false;
-    }
-    arr.push(now);
-    this.connectHits.set(deviceId, arr);
-    return true;
+    const rate = this.cfg.messagesPerSecond;
+    conn.budget = Math.min(rate * 10, conn.budget + ((now - conn.budgetAt) / 1000) * rate) - 1;
+    conn.budgetAt = now;
+    return conn.budget >= 0;
   }
 
   private async onConnect(conn: Conn, msg: Extract<ClientMsg, { type: 'connect' }>): Promise<void> {
     const me = conn.deviceId;
     const reqId = msg.reqId;
-    if (!this.takeConnect(me)) {
-      await this.audit.write({ event: 'rate_limited', actorDevice: me, subjectDevice: msg.targetId, ip: conn.ip, detail: { kind: 'connect' } });
+    if (!this.connects.take(me) || !this.connectsByIp.take(conn.ip)) {
+      if (this.audits.take(me)) await this.audit.write({ event: 'rate_limited', actorDevice: me, subjectDevice: msg.targetId, ip: conn.ip, detail: { kind: 'connect' } });
       return this.err(conn, 'RATE_LIMITED', 'Muitas tentativas de conexão. Aguarde um minuto.', { reqId });
     }
     if (msg.targetId === me) return this.err(conn, 'SELF', 'Não é possível conectar ao próprio dispositivo.', { reqId });

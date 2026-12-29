@@ -10,8 +10,9 @@ on:
     branches: ["**"]
     paths: ["installer/**", "service/**", "rust-toolchain.toml", ".github/workflows/release.yml"]
 
+# Só a etapa que publica pode escrever no repositório.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -20,14 +21,14 @@ jobs:
       BREAKDESK_SERVER: https://break-desk.duckdns.org
       BREAKDESK_DUCKDNS_SUB: break-desk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Conferir a tag
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./desktop/package.json').version")"
       - name: Rust da versão fixada (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Ferramentas
@@ -38,14 +39,14 @@ jobs:
         working-directory: server
       - name: Gerar os instaladores
         run: installer/windows/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: instaladores
           path: release/*.exe
           retention-days: 7
       - name: Prova do serviço
         run: cargo build --release --target x86_64-pc-windows-gnu -p breakdesk-service --example prova
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prova
           path: target/x86_64-pc-windows-gnu/release/examples/prova.exe
@@ -57,10 +58,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           sparse-checkout: installer/windows
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: "{instaladores,prova}"
           merge-multiple: true
@@ -72,7 +73,7 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-Content provas\servico.log, "$env:SystemRoot\System32\config\systemprofile\AppData\Local\BreakDesk\servico.log" -ErrorAction SilentlyContinue; exit 0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: provas
@@ -82,15 +83,17 @@ jobs:
   publicar:
     needs: prova
     if: github.ref_type == 'tag'
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: npm ci
         working-directory: desktop
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: instaladores
           path: release

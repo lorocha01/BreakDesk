@@ -63,6 +63,9 @@ if (publicUrl) {
   process.env.TRUST_PROXY ??= '127.0.0.1';
 }
 
+// "Iniciar servidor BreakDesk.bat" reabre o servidor se ele cair (código 1), mas não neste caso.
+const PORT_BUSY = 3;
+
 /** Confere antes de abrir o banco: a mensagem do sistema (EADDRINUSE) não diz o que fazer. */
 function portBusy(p) {
   return new Promise((resolve) => {
@@ -84,7 +87,7 @@ if (await portBusy(port)) {
   console.log(`  ERRO: a porta ${port} já está em uso por outro programa neste computador.`);
   console.log('  - Se o "Servidor BreakDesk" já estiver aberto em outra janela, use aquela.');
   console.log('  - Se o "Servidor Nexo" (versão antiga) estiver aberto, feche-o e desinstale o Nexo.');
-  process.exit(1);
+  process.exit(PORT_BUSY);
 }
 await import(pathToFileURL(path.join(here, 'dist', 'index.js')).href);
 console.log(`  Servidor rodando na porta ${port}. Deixe esta janela aberta.`);

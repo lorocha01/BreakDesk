@@ -41,6 +41,8 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
   const { db, cfg, audit, tokens, hub } = ctx;
   const registerLimiter = new SlidingWindowLimiter(cfg.registerPerHour, 3600_000);
   const challengeLimiter = new SlidingWindowLimiter(60, 60_000);
+  // Sem limite, um dispositivo qualquer varreria os IDs atrás de nomes de computadores.
+  const lookupLimiter = new SlidingWindowLimiter(60, 60_000);
   const challenges = new Map<string, Challenge>();
   const sweeper = setInterval(() => {
     const now = Date.now();
@@ -51,6 +53,7 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
     clearInterval(sweeper);
     registerLimiter.close();
     challengeLimiter.close();
+    lookupLimiter.close();
   });
 
   app.post('/devices/register', async (req) => {
@@ -130,6 +133,7 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
   app.get('/devices/:id/public', async (req) => {
     await requireAuth(ctx, req, 'device');
     const { id } = z.object({ id: DeviceId }).parse(req.params);
+    if (!lookupLimiter.take(req.ip)) throw new HttpError(429, 'RATE_LIMITED', 'Muitas consultas. Aguarde um minuto.');
     const r = await db.query<{ id: string; name: string; os: string; fingerprint: string; public_key: Buffer }>(
       'SELECT id, name, os, fingerprint, public_key FROM devices WHERE id=$1',
       [id],
@@ -188,7 +192,9 @@ export async function deviceRoutes(app: FastifyInstance, ctx: AppContext): Promi
         actorDevice: e.actor_device,
         subjectDevice: e.subject_device,
         sessionId: e.session_id,
-        ip: e.ip,
+        // O IP do outro lado só aparece para quem foi procurado: quem pede acesso não descobre
+        // o endereço do computador (o "ocultar meu IP" perderia o sentido).
+        ip: e.actor_device === deviceId || e.event === 'connect_request' ? e.ip : null,
         detail: e.detail,
       })),
     };

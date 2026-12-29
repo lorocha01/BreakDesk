@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { requireAuth, requireUser, type Role } from '../context.js';
 import { HttpError } from '../errors.js';
+import { isSameMachine } from '../net.js';
 import { SlidingWindowLimiter } from '../ratelimit.js';
 
 export const ARGON = { memoryCost: 19456, timeCost: 2, parallelism: 1 } as const; // OWASP (argon2id)
@@ -43,16 +44,19 @@ export const publicUser = (u: UserRow) => ({
 export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const { db, cfg, audit, tokens, hub } = ctx;
   const failures = new SlidingWindowLimiter(cfg.loginMaxFailures, cfg.loginWindowMs);
+  const ipFailures = new SlidingWindowLimiter(cfg.loginMaxFailuresPerIp, cfg.loginWindowMs);
   const registerLimiter = new SlidingWindowLimiter(cfg.registerPerHour, 3600_000);
   // Hash fictício para equalizar o tempo quando o e-mail não existe.
   const dummyHash = await hash('breakdesk-dummy-password-for-timing', ARGON);
   app.addHook('onClose', async () => {
     failures.close();
+    ipFailures.close();
     registerLimiter.close();
   });
 
   /**
-   * Cadastro. A primeira conta do servidor vira administradora (bootstrap). Depois disso o
+   * Cadastro. A primeira conta do servidor vira administradora (bootstrap), por isso só pode ser
+   * criada no próprio computador do servidor: pela internet, seria de quem chegasse antes. Depois o
    * cadastro só fica aberto com ALLOW_SELF_REGISTER=true; caso contrário, contas são criadas
    * pelo administrador (POST /admin/users).
    */
@@ -71,6 +75,10 @@ export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Prom
       if (!first && !cfg.allowSelfRegister) {
         await client.query('ROLLBACK');
         throw new HttpError(403, 'REGISTRATION_CLOSED', 'Cadastro fechado. Peça uma conta ao administrador.');
+      }
+      if (first && !isSameMachine(req.raw)) {
+        await client.query('ROLLBACK');
+        throw new HttpError(403, 'SETUP_LOCAL_ONLY', 'A primeira conta só pode ser criada no próprio computador do servidor.');
       }
       const r = await client.query<UserRow>(
         `INSERT INTO users (email, password_hash, display_name, role) VALUES ($1,$2,$3,$4)
@@ -95,17 +103,19 @@ export async function accountRoutes(app: FastifyInstance, ctx: AppContext): Prom
   app.post('/auth/login', async (req) => {
     const body = LoginBody.parse(req.body);
     const key = `${body.email}|${req.ip}`;
-    if (failures.blocked(key)) {
+    // Conta a tentativa antes de conferir a senha: pedidos simultâneos não escapam do limite.
+    const allowed = !ipFailures.blocked(req.ip) && failures.take(key);
+    if (!allowed) {
       await audit.write({ event: 'user_login_blocked', ip: req.ip, detail: { email: body.email } });
       throw new HttpError(429, 'LOCKED', 'Muitas tentativas. Tente novamente mais tarde.', {
-        'retry-after': String(failures.retryAfterSec(key)),
+        'retry-after': String(Math.max(failures.retryAfterSec(key), ipFailures.blocked(req.ip) ? ipFailures.retryAfterSec(req.ip) : 0)),
       });
     }
     const r = await db.query<UserRow>(`SELECT ${USER_COLS} FROM users WHERE lower(email)=$1`, [body.email]);
     const u = r.rows[0];
     const ok = await verify(u?.password_hash ?? dummyHash, body.password).catch(() => false);
     if (!u || !ok) {
-      failures.hit(key);
+      ipFailures.hit(req.ip);
       await audit.write({ event: 'user_login_failed', actorUser: u?.id ?? null, ip: req.ip, detail: { email: body.email } });
       throw new HttpError(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
     }

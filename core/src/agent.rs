@@ -50,16 +50,16 @@ impl HostEvents for WsEvents {
     fn on_state(&self, session_id: &str, state: HostState, detail: Option<String>) {
         tracing::info!(session = session_id, ?state, ?detail, "host state");
     }
-    fn on_chat(&self, session_id: &str, msg: ChatMessage) {
-        tracing::info!(session = session_id, "chat from viewer: {}", msg.text);
+    fn on_chat(&self, session_id: &str, _msg: ChatMessage) {
+        // Never the text: logs outlive the conversation.
+        tracing::info!(session = session_id, "chat from viewer");
     }
     fn on_transfer(&self, session_id: &str, ev: TransferEvent) {
         if !matches!(ev.state, crate::host::TransferState::Active) {
             tracing::info!(
                 session = session_id,
-                "transfer {:?} {} {:?} {}/{}",
+                "transfer {:?} {:?} {}/{}",
                 ev.direction,
-                ev.name,
                 ev.state,
                 ev.bytes,
                 ev.total

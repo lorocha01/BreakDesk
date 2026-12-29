@@ -295,8 +295,14 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 }
 
 fn write_json_atomic<T: Serialize>(path: &Path, v: &T) -> Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(v)?)?;
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create(true).truncate(true);
+    // On Windows the folder is already readable by its user only.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    open.open(&tmp)?.write_all(&serde_json::to_vec_pretty(v)?)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
 }

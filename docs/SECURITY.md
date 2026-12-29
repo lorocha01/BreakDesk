@@ -37,22 +37,32 @@
 
 ## Proteções contra abuso
 
-- Rate limit: registro (20/h por IP), pedidos de conexão (10/min por dispositivo, 3 pendentes por host),
-  login (bloqueio após 5 falhas em 15 min por e-mail+IP).
+- Rate limit: registro (20/h por IP), pedidos de conexão (10/min por dispositivo, 60/min por IP, 3 pendentes
+  por host), login (5 falhas em 15 min por e-mail+IP e 20 por IP), consulta de dispositivos (60/min por
+  IP), mensagens de sinalização (50/s por dispositivo) e eventos de auditoria (60/min, 2 KB cada).
 - Senhas de acesso: 5 tentativas erradas por ID de origem → bloqueio de 15 min no host e nova
   senha temporária; a senha trafega apenas pelo canal WebRTC cifrado (o servidor nunca a vê).
-  Sessão que aguarda senha expira em 180 s.
-- Contas no servidor: a 1ª conta vira administradora; o cadastro aberto fica **desligado** por
+  Sessão que aguarda senha expira em 180 s. Somadas todas as origens, 20 erros em 15 min pausam a senha para
+  IDs que nunca acertaram (registrar um ID novo é grátis); quem já entrou e o aceite na tela seguem valendo.
+- Senha permanente: no mínimo 8 caracteres, com letras e números ou símbolos, e fora das mais óbvias.
+- Contas no servidor: a 1ª conta vira administradora e **só pode ser criada no próprio computador do
+  servidor**; no PC servidor, a janela lista os administradores ao abrir. O cadastro aberto fica **desligado** por
   padrão (`ALLOW_SELF_REGISTER`). Papéis e conta ativa são conferidos no banco a cada requisição,
   então desativar um técnico corta o acesso na hora. Não é possível remover o último administrador.
 - Pedidos pendentes expiram em 60 s; nenhum vídeo é enviado e nenhuma entrada é aceita antes
   da autorização.
 - Transferência de arquivos: caminhos recebidos são sanitizados (sem `..`, sem caminhos absolutos),
-  gravados apenas na pasta escolhida; nomes duplicados recebem sufixo.
+  gravados apenas na pasta escolhida; nomes duplicados recebem sufixo. Arquivos recebidos são marcados como
+  vindos de fora (`Zone.Identifier`): o SmartScreen e o modo protegido do Office valem para eles.
+- **Pastas do próprio BreakDesk** (chave do dispositivo, hash da senha, logs, banco e token do servidor)
+  não são listadas, lidas nem gravadas pela transferência de arquivos, por nenhum nome ou atalho.
+- Cópia de arquivos daqui para fora: aviso na tela e registro na auditoria local já no início
+  (`file_requested`), não só quando termina.
 - coturn configurado com `denied-peer-ip` para faixas privadas (evita uso do relay para atacar a
   rede interna do servidor), sem multicast e sem CLI.
-- `breakdesk-relay` (PC como servidor): mesmas faixas negadas; do próprio IP público, só aceita portas de
-  alocações ativas, entregues internamente. Limites: 200 alocações, 12 por dispositivo e 100
+- `breakdesk-relay` (PC como servidor): liga só duas alocações dele mesmo,
+  por dentro. Não alcança a rede interna nem terceiros na internet, então não serve para atacar alguém com o
+  IP desta casa. Limites: 200 alocações, 12 por dispositivo e 100
   requisições de controle por segundo. Recebe só o `TURN_SECRET`, por variável de ambiente.
 - Portas no roteador (`upnp.mjs`): só com o acesso pela internet ligado, o servidor pede por UPnP as portas
   HTTPS (TCP) e do relay (UDP) para este PC, com validade de 2 h renovada enquanto ele roda. Só conversa
@@ -72,6 +82,25 @@
   usuário no fim da sessão. Cada troca vai para a auditoria local.
 - Métricas de qualidade só são aceitas do viewer da própria sessão ativa e com intervalo mínimo
   (4 s); valores fora de faixa são recusados pela validação do servidor.
+
+## Privacidade
+
+- O histórico que um dispositivo consulta no servidor não mostra o IP do outro lado; só quem foi procurado
+  vê o IP de quem pediu acesso. No aceite por senha, os candidatos diretos do WebRTC ainda revelam o IP ao outro
+  lado antes da senha; "Sempre usar relay" evita isso.
+- Auditoria e histórico do servidor são apagados depois de 190 dias (`RETENTION_DAYS`, 0 desliga).
+- O texto do chat e os nomes de arquivos não vão para os logs. Os nomes ficam só na auditoria local.
+
+## Limites conhecidos
+
+- **Quem recebe permissão de controlar o mouse e o teclado pode tudo o que a pessoa logada pode**, inclusive
+  abrir pastas e enviar arquivos por outros programas. As pastas protegidas valem para a transferência.
+- Qualquer pessoa com o endereço do servidor pode registrar um dispositivo e pedir acesso. O que protege o
+  computador é a senha ou o aceite.
+- Na rede local, o aplicativo fala com o PC servidor por HTTP. A sessão em si continua cifrada de ponta a ponta.
+- O instalador não tem certificado de assinatura de código; as atualizações são assinadas (minisign).
+- Trocar a senha de uma conta do servidor não derruba os tokens já emitidos (até 7 dias); desativar a conta, sim.
+- Dependências: `cargo audit` e `npm audit`; exceções justificadas em `.cargo/audit.toml`.
 
 ## Auditoria
 

@@ -32,8 +32,16 @@ export interface Config {
    */
   allowSelfRegister: boolean;
   loginMaxFailures: number;
+  /** Falhas de login somadas por endereço, qualquer que seja o e-mail. */
+  loginMaxFailuresPerIp: number;
   loginWindowMs: number;
   maxMessageBytes: number;
+  /** Mensagens de sinalização por segundo de um dispositivo (com folga de 10 s). */
+  messagesPerSecond: number;
+  /** Eventos de auditoria por minuto que um dispositivo pode gravar. */
+  auditPerMinute: number;
+  /** Dias em que auditoria e histórico ficam guardados (0 = para sempre). */
+  retentionDays: number;
   /** Intervalo mínimo entre amostras de métricas aceitas da mesma sessão. */
   metricsMinIntervalMs: number;
   logLevel: string;
@@ -81,12 +89,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     registerPerHour: Number(env.REGISTER_PER_HOUR ?? 20),
     allowSelfRegister: env.ALLOW_SELF_REGISTER === 'true',
     loginMaxFailures: 5,
+    loginMaxFailuresPerIp: 20,
     loginWindowMs: 15 * 60_000,
     maxMessageBytes: 64 * 1024,
+    messagesPerSecond: 50,
+    auditPerMinute: 60,
+    retentionDays: Number(env.RETENTION_DAYS ?? 190),
     metricsMinIntervalMs: 4_000,
     logLevel: env.LOG_LEVEL ?? (nodeEnv === 'test' ? 'silent' : 'info'),
     ...overrides,
   };
+  if (!Number.isInteger(cfg.retentionDays) || cfg.retentionDays < 0) throw new Error('RETENTION_DAYS deve ser um número inteiro de dias (0 = para sempre).');
   if (cfg.env === 'production' && cfg.turnUrls.length > 0 && cfg.turnSecret.length < 16) {
     throw new Error('TURN_SECRET ausente ou curto (mínimo 16 caracteres) com TURN_URLS definido.');
   }
