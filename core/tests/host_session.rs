@@ -95,6 +95,17 @@ async fn next_text(rx: &mut mpsc::UnboundedReceiver<DcMsg>, label: &str, t_or_op
     }
 }
 
+/// The state is repeated whenever the capture starts: waits for the expected one, whatever comes first.
+async fn controls_with(rx: &mut mpsc::UnboundedReceiver<DcMsg>, expected: Value) -> Value {
+    loop {
+        let c = next_text(rx, "control", "controls").await;
+        let e = expected.as_object().unwrap();
+        if e.iter().all(|(k, v)| &c[k] == v) {
+            return c;
+        }
+    }
+}
+
 type ViewerConn = (
     Arc<webrtc::peer_connection::RTCPeerConnection>,
     Arc<RTCDataChannel>,
@@ -687,25 +698,23 @@ async fn local_controls_session() {
 
     // Volume: level and mute are independent.
     send(json!({"t":"volume","level":25})).await;
-    let c = next_text(&mut dc_rx, "control", "controls").await;
-    assert_eq!(c["volume"], json!({"level":25,"muted":false}));
+    let volume = json!({"level":25,"muted":false});
+    controls_with(&mut dc_rx, json!({"volume": volume})).await;
     send(json!({"t":"volume","muted":true})).await;
-    let c = next_text(&mut dc_rx, "control", "controls").await;
-    assert_eq!(c["volume"], json!({"level":25,"muted":true}));
+    let volume = json!({"level":25,"muted":true});
+    controls_with(&mut dc_rx, json!({"volume": volume})).await;
 
     // Block and unblock from the viewer.
     send(json!({"t":"block_input","on":true})).await;
-    let c = next_text(&mut dc_rx, "control", "controls").await;
-    assert_eq!(c["inputBlocked"], true);
+    controls_with(&mut dc_rx, json!({"inputBlocked": true})).await;
     assert!(fake.is_blocked());
     send(json!({"t":"block_input","on":false})).await;
-    let c = next_text(&mut dc_rx, "control", "controls").await;
-    assert_eq!(c["inputBlocked"], false);
+    controls_with(&mut dc_rx, json!({"inputBlocked": false})).await;
     assert!(!fake.is_blocked());
 
     // Removing the input permission unblocks, and without it nothing is accepted.
     send(json!({"t":"block_input","on":true})).await;
-    next_text(&mut dc_rx, "control", "controls").await;
+    controls_with(&mut dc_rx, json!({"inputBlocked": true})).await;
     session
         .set_permissions(Permissions {
             input: false,
@@ -713,8 +722,7 @@ async fn local_controls_session() {
         })
         .await;
     assert!(!fake.is_blocked());
-    let c = next_text(&mut dc_rx, "control", "controls").await;
-    assert_eq!(c["inputBlocked"], false);
+    controls_with(&mut dc_rx, json!({"inputBlocked": false})).await;
     send(json!({"t":"block_input","on":true})).await;
     send(json!({"t":"volume","level":99})).await;
     send(json!({"t":"ping","id":1,"ts":1})).await;
@@ -726,18 +734,13 @@ async fn local_controls_session() {
 
     // Whoever is at the computer has the last word: unblocks and cannot be blocked again.
     send(json!({"t":"block_input","on":true})).await;
-    assert_eq!(
-        next_text(&mut dc_rx, "control", "controls").await["inputBlocked"],
-        true
-    );
+    controls_with(&mut dc_rx, json!({"inputBlocked": true})).await;
     fake.press_shortcut();
-    let c = next_text(&mut dc_rx, "control", "controls").await;
-    assert_eq!(c["reason"], "local_release");
+    let c = controls_with(&mut dc_rx, json!({"reason": "local_release"})).await;
     assert_eq!(c["inputBlocked"], false);
     assert_eq!(c["canBlockInput"], false);
     send(json!({"t":"block_input","on":true})).await;
-    let c = next_text(&mut dc_rx, "control", "controls").await;
-    assert_eq!(c["inputBlocked"], false);
+    controls_with(&mut dc_rx, json!({"inputBlocked": false})).await;
     assert!(!fake.is_blocked());
 
     let mut seen = vec![];
